@@ -35,7 +35,8 @@ four regions:
   opens the reader overlay, which is also where sources are staged.
 - **Proposals** — every proposed entry for the active session, with evidence
   verdicts and a grounding meter.
-- **Sources (left rail)** — sources, canon rules, lorebook import and web search.
+- **Sources (left rail)** — sources, canon rules, lorebook import (with the
+  entry browser) and web search.
 - **Entries (right panel)** — accepted entries for the active session, batch
   commit and JSON export.
 
@@ -62,6 +63,38 @@ grounding meter.
 
 Per-session canon rules are prepended to every AI call and override the sources
 whenever they conflict.
+
+## Importing a lorebook
+
+Import a whole World Info book from the Sources rail. Forge does not dump every
+entry into the prompt: on import it builds a compact index of titles and keys,
+and appends full content only for the entries you choose.
+
+**Manage entries** on a lorebook source card opens the entry browser:
+
+- **Full** — the entry's content is sent as authoritative current state.
+- **Index** — only its title and keys are sent. This is the default: the AI
+  knows the entry exists, but cannot quote or revise it.
+- **Hide** — the entry is left out of the source text entirely.
+
+Search matches title, keys and content (case-insensitive substring; several
+words must all match; `/regex/flags` also works). Filters cover disabled and
+constant state, group, position and token length. Sort by native order, title,
+size, key count or status. **Full / Index / Hide for
+matching** applies to every entry the current search and filters return, not
+just the rows on screen, and the footer counts what is actually sent.
+
+These controls only change what the AI sees; the lorebook file itself is never
+edited by the browser. Selections are saved per Wizard session and survive
+closing the Studio, so a book is imported once and re-selected as needed. The
+source text is rebuilt on every change.
+
+The index is capped at 40,000 characters (roughly 10k tokens); beyond that the
+remaining entries collapse into "… and N more indexed entries". A source is
+still subject to the per-call material cap shown in the Wizard header, so a very
+large index can push other sources out — hide entries you do not need. Only
+**Full** entries can be targeted by an update proposal; the Wizard is told never
+to rewrite an indexed entry from its title alone.
 
 ## LLM usage
 

@@ -62,6 +62,7 @@ const WIZARD_CHAT_SYSTEM = `You are the Lorebook Wizard — a focused assistant 
 Behavior:
 - Ground every factual claim in the SOURCE MATERIAL provided. If something isn't in the sources, say so plainly instead of inventing it.
 - The user's CANON RULES override the sources whenever they conflict.
+- An EXISTING LOREBOOK may list INDEXED entries (title and keys only, no content). Never quote, guess or revise an indexed entry — ask the user to bring it into context first.
 - Be concise and concrete. No filler, no restating the question.
 - When you draft or revise a lorebook entry, always present the complete entry in this shape: \`ENTRY: <title>\` / \`KEYS: a, b, c\` / \`CONTENT:\` followed by the text. Never show partial diffs. Do not declare an entry final; the user decides.
 - This is a working session, not a roleplay chat.`;
@@ -196,6 +197,7 @@ Rules:
 - Never create entries from the sources alone. Skip entries still under discussion, and entries the user rejected.
 - "quote" is a verbatim passage of at least 8 words, copied from the chat message that holds the final version.
 - "action": "update" with "target" is allowed only when the chat decided to modify an entry from the EXISTING LOREBOOK. Otherwise use "action": "new" and "target": null.
+- Only FULL entries in the EXISTING LOREBOOK carry content. Never target an INDEXED entry with "update" — its text was not provided, so the proposal would be invented.
 - If nothing is agreed, return [].
 - Output STRICT JSON only — no markdown fences, no commentary before or after. Schema:
 [{"action": "new", "target": null, "title": "Entry Title", "keys": ["key1"], "content": "Lore text...", "quote": "verbatim text copied from the chat"}]`;

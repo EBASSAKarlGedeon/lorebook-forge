@@ -155,7 +155,7 @@ export function setCanonRules(text) {
     saveSettingsDebounced();
 }
 
-export function addSource({ title, text }) {
+export function addSource({ title, text, lorebook }) {
     const w = getWizardSession();
     if (!String(text ?? "").trim()) throw new Error("Source text is empty");
     const source = {
@@ -165,9 +165,30 @@ export function addSource({ title, text }) {
         active: true, // included in AI context (deck checkbox)
         addedAt: Date.now(),
     };
+    // Imported lorebooks keep their entries + per-entry context modes, so the
+    // entry browser can rebuild source.text without re-reading the book.
+    if (lorebook && Array.isArray(lorebook.entries)) {
+        source.lorebook = {
+            name: String(lorebook.name || title || "").trim(),
+            entries: lorebook.entries,
+            modes: { ...(lorebook.modes || {}) },
+        };
+    }
     w.sources.unshift(source);
     saveSettingsDebounced();
     return source;
+}
+
+// Replace the generated context text + mode map of an imported lorebook.
+// drafts.js owns text building; this only stores the result on the session.
+export function updateLorebookSource(id, { text, modes }) {
+    const w = getWizardSession();
+    const source = w.sources.find(s => s.id === id);
+    if (!source?.lorebook) return false;
+    source.text = String(text ?? source.text);
+    source.lorebook.modes = { ...(modes || {}) };
+    saveSettingsDebounced();
+    return true;
 }
 
 export function deleteSource(id) {

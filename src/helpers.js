@@ -97,6 +97,13 @@ export function verifyQuote(quote, sourceTexts) {
     const nj = normalizeForQuoteCompare(joined);
     return nj.includes(nq) ? "fuzzy" : "missing";
 }
+// Display title of a lorebook entry: its comment with LF provenance
+// suffixes stripped ("Title — LF source: url", "Title — LF update YYYY-MM-DD").
+export function entryDisplayTitle(comment) {
+    return String(comment || "")
+        .split(/\s+[—–-]\s+LF (source|update)[\s\S]*$/)[0].trim() || "(untitled)";
+}
+
 // ---------- Inline icons (Stage 24) ----------
 // Lucide paths, inlined — no icon CDN inside SillyTavern.
 const ICON_PATHS = {

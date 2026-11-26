@@ -12,9 +12,12 @@ import { saveSettingsDebounced } from "../../../../../script.js";
 import { extensionName } from "./config.js";
 import { escapeHtml, icon, keysHtml } from "./helpers.js";
 import { getWizardSession, setCanonRules, setLorebookTarget,
-         addSource, deleteSource, toggleSourceActive, getActiveSessionId } from "./wizardData.js";
-import { listLorebooks, loadLorebookEntries, lorebookToSourceText,
+         addSource, deleteSource, toggleSourceActive, getActiveSessionId,
+         updateLorebookSource } from "./wizardData.js";
+import { listLorebooks, loadLorebookEntries,
          commitDraftToLorebook, draftToEntry, draftsToWorldJson } from "./wiData.js";
+import { normalizeLorebookEntries, buildLorebookContextText, summarizeEntries } from "./lorebookIndex.js";
+import { openLorebookBrowser } from "./lorebookBrowser.js";
 
 // Ticked draft ids — kept across re-renders (cleared on delete and on session change)
 const selected = new Set();
@@ -471,6 +474,7 @@ export function initDraftsDeck() {
         <div class="lf-draft-form-actions">
             <button class="menu_button lf-deck-lb-import" type="button">${icon("download", "lf-ic-sm")}Import entries as source</button>
         </div>
+        <div class="lf-search-status">The whole book is imported once; you then choose which entries the AI sees.</div>
         <div class="lf-search-status lf-deck-lb-target"></div>
     `);
     // Select options load once per Studio open; target note + binding refresh
@@ -508,6 +512,13 @@ export function initDraftsDeck() {
     });
     // Rail card: clicking the header expands/collapses the preview; ✕ removes
     // the source. Accepted entries are unaffected — they live in Entries.
+    // "Manage entries" on an imported lorebook: open the entry browser.
+    $("#lf_rail_sources").on("click", ".lf-rail-browse", function (e) {
+        e.stopPropagation();
+        const id = String($(this).closest(".lf-rail-card").data("id"));
+        const source = getWizardSession().sources.find(s => s.id === id);
+        if (source?.lorebook) manageLorebookSource(source);
+    });
     $("#lf_rail_sources").on("click", ".lf-rail-card-head", function (e) {
         if ($(e.target).closest(".lf-rail-check, .lf-rail-del").length) return;
         $(this).closest(".lf-rail-card").toggleClass("open");
@@ -643,13 +654,16 @@ function renderImportForm() {
                 toastr.warning(`"${name}" is already imported as a source.`, "Lorebook Forge");
                 return;
             }
-            const entries = await loadLorebookEntries(name);
-            const text = lorebookToSourceText(name, entries);
-            addSource({ title: sourceTitle, text });
+            const raw = await loadLorebookEntries(name);
+            const entries = normalizeLorebookEntries(raw);
+            const modes = {}; // everything starts indexed: titles + keys only
+            const text = buildLorebookContextText(name, entries, modes);
+            const source = addSource({ title: sourceTitle, text, lorebook: { name, entries, modes } });
             setLorebookTarget(name);
-            console.log(`[${extensionName}] Lorebook imported: "${name}" (${Object.keys(entries).length} entries, ${text.length} chars)`);
-            toastr.success(`"${name}" imported — ${Object.keys(entries).length} entries became a source. Update target set.`, "Lorebook Forge");
+            console.log(`[${extensionName}] Lorebook imported: "${name}" (${entries.length} entries indexed, ${text.length} chars of context)`);
+            toastr.success(`"${name}" imported — ${entries.length} entries indexed by title and keys. Pick what the AI sees.`, "Lorebook Forge");
             renderDraftsList();
+            manageLorebookSource(source);
         } catch (err) {
             console.error(`[${extensionName}] Lorebook import failed:`, err);
             toastr.error(`Import failed: ${err.message}`, "Lorebook Forge");
@@ -701,6 +715,31 @@ function renderReconMeter() {
         : `${recon.counts.missing} unverified — review in Proposals.`);
 }
 
+// Imported lorebooks can be narrowed entry by entry: source.text is rebuilt
+// from the mode map, then persisted on the session source.
+function manageLorebookSource(source) {
+    if (!source?.lorebook) return;
+    openLorebookBrowser(source, {
+        onChange: (modes) => {
+            const lb = source.lorebook;
+            const text = buildLorebookContextText(lb.name, lb.entries, modes);
+            updateLorebookSource(source.id, { text, modes });
+            renderDraftsList();
+        },
+    });
+}
+
+function lorebookRailInfo(s) {
+    const sum = summarizeEntries(s.lorebook.entries, s.lorebook.modes);
+    const parts = [`${sum.full} full`, `${sum.index} indexed`];
+    if (sum.hidden) parts.push(`${sum.hidden} hidden`);
+    return `
+        <div class="lf-rail-lb">
+            <span class="lf-rail-lb-sum" title="Full = content sent · Index = title + keys only · Hidden = not sent">${parts.join(" · ")}</span>
+            <button class="lf-ghost-btn lf-rail-browse" type="button">${icon("database", "lf-ic-sm")}Manage entries</button>
+        </div>`;
+}
+
 function railSourceCardHtml(s) {
     const active = s.active !== false;
     // Longer than the 2-line clamp on purpose: an expanded card shows more of it
@@ -718,6 +757,7 @@ function railSourceCardHtml(s) {
                 <span>${(s.text.length / 1024).toFixed(1)} KB · ~${Math.ceil(s.text.length / 4).toLocaleString()} tok</span>
                 <span class="lf-rail-state${active ? "" : " off"}">${active ? `${icon("checkCircle", "lf-ic-sm")}Indexed` : "Excluded"}</span>
             </div>
+            ${s.lorebook ? lorebookRailInfo(s) : ""}
         </div>
     `;
 }

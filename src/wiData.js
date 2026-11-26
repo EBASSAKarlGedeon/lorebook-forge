@@ -6,6 +6,7 @@
 //   everything else is stored as-is.
 import { getContext } from "../../../../extensions.js";
 import { extensionName } from "./config.js";
+import { entryDisplayTitle } from "./helpers.js";
 
 export async function listLorebooks() {
     const response = await fetch("/api/worldinfo/list", {
@@ -134,32 +135,10 @@ export async function loadLorebookEntries(name) {
     return entries;
 }
 
-// Entries → source text, in display order. Existing entries are labeled
-// so the LLM knows it is looking at CURRENT STATE, not new material.
-// Titles come from the memo/comment field (LF commits append provenance
-// there — "Title — LF source: url" — so we strip that suffix).
-export function lorebookToSourceText(name, entries) {
-    const cleanTitle = entryDisplayTitle;
-    const list = Object.values(entries)
-        .sort((a, b) => (a.displayIndex ?? 0) - (b.displayIndex ?? 0));
-    const parts = list.map((e, i) => {
-        const keys = Array.isArray(e.key) && e.key.length ? e.key.join(", ") : "constant";
-        return `## Entry ${i + 1}: "${cleanTitle(e.comment)}" (keys: ${keys})\n${String(e.content ?? "").trim()}`;
-    });
-    return `EXISTING LOREBOOK: "${name}" — the entries below ALREADY EXIST in the user's lorebook. ` +
-        `They are current state, not new material. When other sources extend or contradict them, ` +
-        `propose an UPDATE targeting that entry's title rather than a duplicate.\n\n${parts.join("\n\n")}`;
-}
-
 // ---------- Stage 16b: apply update proposals in place ----------
 
-// Display title of an entry = its comment with LF provenance suffixes stripped.
-// Handles both "Title — LF source: url" (Stage 7 commits) and
-// "Title — LF update YYYY-MM-DD" (Stage 16b updates).
-export function entryDisplayTitle(comment) {
-    return String(comment || "")
-        .split(/\s+[—–-]\s+LF (source|update)[\s\S]*$/)[0].trim() || "(untitled)";
-}
+// Entry titles come from the comment with LF provenance suffixes stripped
+// (helpers.entryDisplayTitle) — the same title the context index shows.
 
 // Find the entry titled `entryTitle` in `lorebookName` and replace its
 // content/keys in place. Everything else (uid, order, position, flags,
