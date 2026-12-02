@@ -18,7 +18,7 @@ export function initSettings() {
 
     const html = `
         <div class="lf-settings-block">
-            <button id="lf_open_studio" class="menu_button" type="button">⚒️ Open Lorebook Forge Studio</button>
+            <button id="lf_open_studio" class="menu_button" type="button">⚒️ Open Lore Foundry Studio</button>
         </div>
         <div class="lf-settings-block">
             <label class="lf-settings-label" for="lf_searxng_url">SearXNG base URL</label>
@@ -57,10 +57,10 @@ export function initSettings() {
         try {
             const html = await testSearxngConnection(getSettings().searxngUrl);
             const kb = (html.length / 1024).toFixed(1);
-            toastr.success(`SearXNG responded — ${kb} KB of results HTML.`, "Lorebook Forge");
+            toastr.success(`SearXNG responded — ${kb} KB of results HTML.`, "Lore Foundry");
         } catch (err) {
             console.error(`[${extensionName}] Connection test failed:`, err);
-            toastr.error(`Connection failed: ${err.message}. Is the Docker container running?`, "Lorebook Forge");
+            toastr.error(`Connection failed: ${err.message}. Is the Docker container running?`, "Lore Foundry");
         } finally {
             btn.prop("disabled", false);
         }

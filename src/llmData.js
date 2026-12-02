@@ -3,6 +3,7 @@
 import { getContext } from "../../../../extensions.js";
 import { extensionName, defaultSettings } from "./config.js";
 import { estimateTokens } from "./helpers.js";
+import { buildCardContextText } from "./cardData.js";
 
 // Preset-free LLM call. generateRaw (verified in st-context.js; used by
 // ST's own Summarize/Expressions extensions) sends ONLY our system prompt
@@ -144,7 +145,7 @@ export function selectHistory(messages, budgetTokens) {
  *          (reasoning already stripped) + titles of any sources dropped by the
  *          material cap, for the caller to surface.
  */
-export async function wizardChat({ canonRules, sources, history, message, contextTokens = defaultSettings.chatContextTokens }) {
+export async function wizardChat({ canonRules, sources, history, message, cardBrief = "", contextTokens = defaultSettings.chatContextTokens }) {
     const canon = String(canonRules ?? "").trim();
     const { material, omitted } = buildSourceMaterial(sources);
     const systemPrompt = `${WIZARD_CHAT_SYSTEM}
@@ -153,7 +154,8 @@ CANON RULES (user-defined, override sources):
 ${canon || "(none set yet)"}
 
 SOURCE MATERIAL:
-${sources.length ? material : "(none pasted yet — answer from the conversation alone, and say clearly when you're missing sources)"}`;
+${sources.length ? material : "(none pasted yet — answer from the conversation alone, and say clearly when you're missing sources)"}
+${cardBrief ? `\nCHARACTER CARD BEING AUTHORED (field keys you may propose as complete rewrites):\n${cardBrief}` : ""}`;
 
     // The new message is part of this call, so it comes out of the budget first.
     const budget = contextTokens - estimateTokens(message);
@@ -201,6 +203,75 @@ Rules:
 - If nothing is agreed, return [].
 - Output STRICT JSON only — no markdown fences, no commentary before or after. Schema:
 [{"action": "new", "target": null, "title": "Entry Title", "keys": ["key1"], "content": "Lore text...", "quote": "verbatim text copied from the chat"}]`;
+
+// ---------- Card field extraction (v0.3.0) ----------
+
+// The card twin of WIZARD_EXTRACT_SYSTEM. Same contract: only what was agreed,
+// copied VERBATIM, with a quote that can be checked against the chat. The
+// difference is the unit of output — one card field per item instead of one
+// whole lorebook entry — so the author can accept fields one at a time and
+// see exactly which paragraph of the card each agreement rewrites.
+const CARD_EXTRACT_SYSTEM = `You are the extraction engine of the Lore Foundry Card tab. You turn the AGREED part of an authoring chat into individual CHARACTER CARD fields.
+
+Rules:
+- Output a field only when the user agreed to its wording in the chat. Agreement is an explicit approval ("ok", "add it", "use that", "good", "perfect"), or an EXTRACTION FOCUS line that names the field.
+- Use the LATEST version of each field in the chat, including edits the user requested.
+- "field" must be one of the allowed keys. Never invent a key, never bundle two fields into one item.
+- "value" is the field text VERBATIM from the chat. Do not reword, expand, or merge in outside knowledge.
+- A field the user only discussed without agreeing stays out. Rejected wording stays out.
+- "quote" is a verbatim passage of at least 8 words, copied from the chat message that holds the final version.
+- If nothing is agreed, return [].
+- Output STRICT JSON only — no markdown fences, no commentary before or after. Schema:
+[{"kind":"field","field":"<allowed key>","value":"field text copied from the chat","quote":"verbatim text copied from the chat"}]`;
+
+/**
+ * Propose character-card fields from the agreed part of the chat.
+ * @param {{canonRules?: string, history: Array, focus?: string, card?: object, cardName?: string, allowedFields: Array<string>, contextTokens?: number}} args
+ * @returns {Promise<{items: Array}>} raw field proposal items
+ */
+export async function cardExtract({ canonRules, history, focus, card, cardName, allowedFields, contextTokens = defaultSettings.chatContextTokens }) {
+    const canon = String(canonRules ?? "").trim();
+    const fields = Array.from(new Set((allowedFields || []).map(k => String(k || "").trim()).filter(Boolean)));
+    const { messages: kept, firstIndex } = selectHistory(history, contextTokens);
+    const transcript = kept
+        .map((m, k) => `[#${firstIndex + k + 1} ${m.role === "assistant" ? "Assistant" : "User"}]\n${m.text}`)
+        .join("\n\n");
+    if (!transcript) return { items: [] };
+
+    const name = String(card?.name ?? cardName ?? "").trim();
+    const context = buildCardContextText(card || {});
+    const systemPrompt = `${CARD_EXTRACT_SYSTEM}
+
+ALLOWED FIELD KEYS: ${fields.join(", ") || "(none)"}
+${name ? `\nTHE CARD BEING AUTHORED: "${name}"\n${context || "(empty so far)"}\n` : ""}
+CANON RULES (user-defined, override the chat on conflict):
+${canon || "(none set)"}`;
+
+    const prompt = `${focus ? `EXTRACTION FOCUS:\n${focus}\n\n` : ""}CHAT\n${transcript}\n\nPropose the agreed card fields now. Strict JSON array only.`;
+
+    console.log(`[${extensionName}] Card extraction call: ${kept.length}/${(history || []).length} chat turn(s), focus: "${focus || "(all)"}", ${fields.length} allowed field(s)`);
+    const t0 = Date.now();
+    const reply = await callLLM({ prompt, systemPrompt, responseLength: EXTRACT_RESPONSE_TOKENS });
+    const clean = await stripReasoning(reply);
+    console.log(`[${extensionName}] Card extraction replied in ${((Date.now() - t0) / 1000).toFixed(1)}s, ${clean.length} chars`);
+
+    const parsed = extractJsonArray(clean);
+    if (!parsed) {
+        console.error(`[${extensionName}] Card extraction JSON parse failed. First 500 chars:\n`, clean.slice(0, 500));
+        throw new Error("Card extraction reply was not valid JSON — check console for the raw reply");
+    }
+    const allowed = new Set(fields);
+    const items = (Array.isArray(parsed) ? parsed : [parsed])
+        .map(e => ({
+            kind: "field",
+            field: String(e?.field ?? "").trim(),
+            value: typeof e?.value === "number" ? e.value : String(e?.value ?? "").trim(),
+            quote: String(e?.quote ?? "").trim(),
+        }))
+        .filter(e => e.field && allowed.has(e.field) && String(e.value) !== "");
+    console.log(`[${extensionName}] Parsed ${items.length} card field proposal(s)`);
+    return { items };
+}
 
 /**
  * Propose entries from the agreed part of the chat.

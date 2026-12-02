@@ -92,7 +92,7 @@ async function runBatchRead(modal, urls) {
         batchStop ? "stopped early" : null,
     ].filter(Boolean).join(", ");
     setStatus(`Batch read done — ${summary}. Chip pages now load from cache.`);
-    toastr.info(`Batch read done: ${summary}.`, "Lorebook Forge");
+    toastr.info(`Batch read done: ${summary}.`, "Lore Foundry");
 }
 
 // ---------- Reader overlay ----------
@@ -160,7 +160,7 @@ function enumerateCategoryInto(modal, title, linkUrl) {
         })
         .catch(err => {
             console.error(`[${extensionName}] Category enumeration failed:`, err);
-            toastr.error(`Could not enumerate "${title}": ${err.message}`, "Lorebook Forge");
+            toastr.error(`Could not enumerate "${title}": ${err.message}`, "Lore Foundry");
             holder.slideUp(150);
             setStatus(`Category failed: ${err.message}`);
         });
@@ -256,7 +256,7 @@ function stageFromOverlay(modal) {
     const title = String(modal.find(".lf-src-title").val() ?? "").trim();
     const text = String(modal.find(".lf-src-text").val() ?? "");
     if (!text.trim()) {
-        toastr.warning("Source text is empty — nothing to stage.", "Lorebook Forge");
+        toastr.warning("Source text is empty — nothing to stage.", "Lore Foundry");
         return;
     }
     let source;
@@ -264,7 +264,7 @@ function stageFromOverlay(modal) {
         source = addSource({ title, text });
     } catch (err) {
         console.error(`[${extensionName}] Stage source failed:`, err);
-        toastr.error(`Could not stage source: ${err.message}`, "Lorebook Forge");
+        toastr.error(`Could not stage source: ${err.message}`, "Lore Foundry");
         return;
     }
     renderDraftsList();
@@ -275,7 +275,7 @@ function stageFromOverlay(modal) {
     modal.removeAttr("data-dirty");
     modal.find(".lf-overlay-stage").prop("disabled", true).text("Staged ✓");
     setStatus(`Source staged: "${source.title}"`);
-    toastr.success(`Source staged: "${source.title}" — it is in the Sources rail.`, "Lorebook Forge");
+    toastr.success(`Source staged: "${source.title}" — it is in the Sources rail.`, "Lore Foundry");
 }
 
 function fillOverlay(modal, url, entry) {
@@ -313,7 +313,7 @@ async function loadIntoOverlay(url, first = false) {
     } catch (err) {
         if (token !== overlayToken) return; // superseded / closed
         console.error(`[${extensionName}] Page read failed:`, err);
-        toastr.error(`Could not read page: ${err.message}`, "Lorebook Forge");
+        toastr.error(`Could not read page: ${err.message}`, "Lore Foundry");
         if (first) {
             closeReaderOverlay();
         } else {

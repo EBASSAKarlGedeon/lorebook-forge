@@ -6,7 +6,7 @@
 // consumer is session-aware with zero changes.
 import { extension_settings } from "../../../../extensions.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
-import { extensionName } from "./config.js";
+import { extensionName, MODE_LOREBOOK, MODE_CHARACTER } from "./config.js";
 
 // Migrate the pre-Stage-21 single wizard object (if present) into
 // wizardSessions[0] and point the id at it. Idempotent.
@@ -46,6 +46,18 @@ function normalizeWizard(w) {
     if (!Array.isArray(w.messages)) w.messages = [];
     if (typeof w.lorebookTarget !== "string") w.lorebookTarget = "";
     if (!Array.isArray(w.proposals)) w.proposals = [];
+    // Proposals predating the card editor are entry cards.
+    for (const p of w.proposals) {
+        if (p && p.kind !== "field") p.kind = "entry";
+    }
+    // Authoring focus: what this project is building. Pre-Lore-Foundry
+    // sessions were lorebook-only, which stays the default.
+    if (w.mode !== MODE_CHARACTER) w.mode = MODE_LOREBOOK;
+    if (!w.cardTarget || typeof w.cardTarget !== "object") {
+        w.cardTarget = { avatar: "", name: "" };
+    }
+    // Card drafts are kept outside the (synced) settings blob — see cardDrafts.js.
+    if ("cardDraft" in w) delete w.cardDraft;
     // Messages predating edit/delete have no id. Assign one so the chat's
     // proposal lookup (byId.get(m.id)) and the message tools work.
     for (const m of w.messages) {
@@ -79,6 +91,8 @@ export function listWizardSessions() {
         name: sess.name,
         createdAt: sess.createdAt,
         active: sess.id === s.wizardSessionId,
+        mode: sess.wizard?.mode === MODE_CHARACTER ? MODE_CHARACTER : MODE_LOREBOOK,
+        cardTarget: sess.wizard?.cardTarget?.name || "",
         sources: sess.wizard?.sources?.length || 0,
         messages: sess.wizard?.messages?.length || 0,
         proposals: sess.wizard?.proposals?.length || 0,
@@ -86,14 +100,18 @@ export function listWizardSessions() {
 }
 
 // Create a new empty session and make it active. Returns its id.
-export function createWizardSession(name) {
+export function createWizardSession(name, { mode = MODE_LOREBOOK } = {}) {
     ensureSessions();
     const s = extension_settings[extensionName];
     const sess = {
         id: crypto.randomUUID(),
-        name: String(name || `Session ${s.wizardSessions.length + 1}`).trim() || `Session ${s.wizardSessions.length + 1}`,
+        name: String(name || `Project ${s.wizardSessions.length + 1}`).trim() || `Project ${s.wizardSessions.length + 1}`,
         createdAt: Date.now(),
-        wizard: { canonRules: "", sources: [], messages: [], lorebookTarget: "", proposals: [] },
+        wizard: {
+            mode: mode === MODE_CHARACTER ? MODE_CHARACTER : MODE_LOREBOOK,
+            canonRules: "", sources: [], messages: [], lorebookTarget: "", proposals: [],
+            cardTarget: { avatar: "", name: "" },
+        },
     };
     s.wizardSessions.push(sess);
     s.wizardSessionId = sess.id;
@@ -272,47 +290,130 @@ export function deleteWizardMessage(id) {
 export function setLorebookTarget(name) {
     const w = getWizardSession();
     w.lorebookTarget = String(name ?? "").trim();
+    if (w.lorebookTarget) w.mode = MODE_LOREBOOK;
+    saveSettingsDebounced();
+}
+
+// ---------- Authoring focus (Lore Foundry) ----------
+
+export function getMode() {
+    return getWizardSession().mode || MODE_LOREBOOK;
+}
+
+export function setMode(mode) {
+    const w = getWizardSession();
+    w.mode = mode === MODE_CHARACTER ? MODE_CHARACTER : MODE_LOREBOOK;
+    saveSettingsDebounced();
+    return w.mode;
+}
+
+// Which card this project authors. avatar "" = a card that does not exist yet.
+export function getCardTarget() {
+    return getWizardSession().cardTarget || { avatar: "", name: "" };
+}
+
+export function setCardTarget({ avatar = "", name = "" } = {}) {
+    const w = getWizardSession();
+    w.cardTarget = { avatar: String(avatar || "").trim(), name: String(name || "").trim() };
+    if (w.cardTarget.avatar || w.cardTarget.name) w.mode = MODE_CHARACTER;
+    saveSettingsDebounced();
+    return w.cardTarget;
+}
+
+// ---------- Provenance (feature E) ----------
+// Stored in extension_settings so the receipt travels with the session.
+export function getProvenance(lorebookName) {
+    const all = extension_settings[extensionName].provenance;
+    if (!all || typeof all !== "object") return {};
+    return all[String(lorebookName || "")] || {};
+}
+
+export function setProvenance(lorebookName, uid, record) {
+    const s = extension_settings[extensionName];
+    if (!s.provenance || typeof s.provenance !== "object") s.provenance = {};
+    const key = String(lorebookName || "");
+    if (!s.provenance[key]) s.provenance[key] = {};
+    if (record) s.provenance[key][String(uid)] = record;
+    else delete s.provenance[key][String(uid)];
     saveSettingsDebounced();
 }
 
 // ---------- Entry proposals (Stage 14) ----------
 
-// Adds the extracted items as pending cards. Dedupe: an item identical (title
-// and content) to a pending or accepted card is skipped. A pending card with
-// the same title but different content is superseded — marked rejected, so
-// only the newest wording stays open for review. Returns the cards created.
+// Adds extracted items as pending proposals. Two kinds share the queue:
+//   entry - a lorebook entry (action new|update, title, keys, content)
+//   field - a single character-card field (field, value)
+// Dedupe: an item identical to a pending or accepted proposal is skipped. A
+// pending proposal with the same identity (title, or field key) but different
+// wording is superseded - marked rejected, so only the newest stays open.
+// Returns the proposals created.
 export function addWizardProposals(items, msgId) {
     const w = getWizardSession();
     const created = [];
     for (const e of items || []) {
+        const isField = e?.kind === "field" && String(e?.field ?? "").trim() !== "";
         const content = String(e?.content ?? "").trim();
-        if (!content) continue;
-        const card = {
-            id: crypto.randomUUID(),
-            msgId: String(msgId || ""), // assistant message that carries the carousel
-            action: e?.action === "update" ? "update" : "new",
-            target: String(e?.target ?? "").trim(),
-            title: String(e?.title || "Untitled").trim(),
-            keys: Array.isArray(e?.keys) ? e.keys.map(k => String(k).trim()).filter(Boolean) : [],
-            content,
-            quote: String(e?.quote ?? "").trim(),
-            status: "pending", // pending | accepted | rejected
-            createdAt: Date.now(),
-        };
+        const value = typeof e?.value === "number" ? e.value : String(e?.value ?? "").trim();
+        if (!isField && !content) continue;
+
+        const card = isField
+            ? {
+                kind: "field",
+                id: crypto.randomUUID(),
+                msgId: String(msgId || ""),
+                field: String(e.field).trim(),
+                value,
+                quote: String(e?.quote ?? "").trim(),
+                status: "pending",
+                createdAt: Date.now(),
+            }
+            : {
+                kind: "entry",
+                id: crypto.randomUUID(),
+                msgId: String(msgId || ""),
+                action: e?.action === "update" ? "update" : "new",
+                target: String(e?.target ?? "").trim(),
+                title: String(e?.title || "Untitled").trim(),
+                keys: Array.isArray(e?.keys) ? e.keys.map(k => String(k).trim()).filter(Boolean) : [],
+                content,
+                quote: String(e?.quote ?? "").trim(),
+                status: "pending",
+                createdAt: Date.now(),
+            };
+
+        const identity = p => (p.kind === "field" ? "field:" + p.field : "entry:" + p.title);
+        const bodyOf = p => JSON.stringify(p.kind === "field" ? p.value : p.content);
         const sameAsKept = w.proposals.some(p =>
             (p.status === "pending" || p.status === "accepted") &&
-            p.title === card.title && p.content === card.content);
+            identity(p) === identity(card) && bodyOf(p) === bodyOf(card));
         if (sameAsKept) continue;
+
         for (const p of w.proposals) {
-            if (p.status === "pending" && p.title === card.title && p.content !== card.content) {
+            if (p.status === "pending" && identity(p) === identity(card) && bodyOf(p) !== bodyOf(card)) {
                 p.status = "rejected"; // superseded by this newer wording
             }
         }
-        w.proposals.push(card); // chronological — rendered in order
+
+        w.proposals.push(card);
         created.push(card);
     }
     saveSettingsDebounced();
     return created;
+}
+
+// Pending card-field proposals, oldest first, optionally for one field key.
+export function cardFieldProposals(field = null) {
+    return getWizardSession().proposals
+        .filter(p => p.kind === "field" && p.status === "pending" && (!field || p.field === field))
+        .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+// Every proposal, newest first, for the Proposals pane.
+export function listWizardProposals({ kind = null, status = null } = {}) {
+    return getWizardSession().proposals
+        .filter(p => (kind ? p.kind === kind : true) && (status ? p.status === status : true))
+        .slice()
+        .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function updateWizardProposal(id, status) {

@@ -13,7 +13,8 @@ import { extensionName } from "./config.js";
 import { escapeHtml, icon, keysHtml } from "./helpers.js";
 import { getWizardSession, setCanonRules, setLorebookTarget,
          addSource, deleteSource, toggleSourceActive, getActiveSessionId,
-         updateLorebookSource } from "./wizardData.js";
+         updateLorebookSource, getProvenance, setProvenance, getMode } from "./wizardData.js";
+import { MODE_LOREBOOK } from "./config.js";
 import { listLorebooks, loadLorebookEntries,
          commitDraftToLorebook, draftToEntry, draftsToWorldJson } from "./wiData.js";
 import { normalizeLorebookEntries, buildLorebookContextText, summarizeEntries } from "./lorebookIndex.js";
@@ -197,7 +198,7 @@ async function mountCommitForm(form, drafts) {
             ? String(newName.val()).trim()
             : target.val();
         if (!bookName) {
-            toastr.warning("Enter a lorebook name.", "Lorebook Forge");
+            toastr.warning("Enter a lorebook name.", "Lore Foundry");
             btn.prop("disabled", false).text(label);
             return;
         }
@@ -210,12 +211,12 @@ async function mountCommitForm(form, drafts) {
                 done++;
             } catch (err) {
                 console.error(`[${extensionName}] Commit failed:`, err);
-                toastr.error(`Commit of "${draft.title}" failed: ${err.message}`, "Lorebook Forge");
+                toastr.error(`Commit of "${draft.title}" failed: ${err.message}`, "Lore Foundry");
             }
         }
         saveSettingsDebounced();
         if (done) {
-            toastr.success(`${done === 1 ? `"${drafts[0].title}"` : `${done} drafts`} committed to "${result.name}" (${result.total} entries). Verify in the World Info editor.`, "Lorebook Forge");
+            toastr.success(`${done === 1 ? `"${drafts[0].title}"` : `${done} drafts`} committed to "${result.name}" (${result.total} entries). Verify in the World Info editor.`, "Lore Foundry");
             form.slideUp(100).html("");
             renderDraftsList();
         } else {
@@ -330,13 +331,13 @@ function openInspector(draftId) {
     modal.find(".lf-modal-save").on("click", () => {
         const v = readInspector(modal);
         if (!v.content.trim()) {
-            toastr.warning("Draft content is empty.", "Lorebook Forge");
+            toastr.warning("Draft content is empty.", "Lore Foundry");
             return;
         }
         updateDraft(draftId, v);
         close();
         renderDraftsList();
-        toastr.success(`Draft updated: "${v.title.trim() || draft.title}"`, "Lorebook Forge");
+        toastr.success(`Draft updated: "${v.title.trim() || draft.title}"`, "Lore Foundry");
     });
     modal.find(".lf-in-title").trigger("focus");
 }
@@ -380,6 +381,26 @@ function draftCardHtml(d) {
     </div>`;
 }
 
+
+// ---------- Receipts (feature E) ----------
+
+// A receipt is written when a draft actually lands in a lorebook: which entry,
+// where it came from (chat / source / import), the evidence quote, and when.
+// It is what makes a book auditable months later, so it is recorded at the
+// moment of the write, never derived afterwards (sources can be deleted).
+function recordReceipt(lorebookName, uid, draft) {
+    if (!lorebookName || uid === undefined || uid === null) return;
+    setProvenance(lorebookName, uid, {
+        title: draft.title,
+        keys: Array.isArray(draft.keys) ? draft.keys : [],
+        origin: draft.origin || "manual",
+        sourceTitle: draft.sourceTitle || "",
+        sourceUrl: draft.sourceUrl || "",
+        quote: draft.sourceRaw || draft.quote || "",
+        sessionId: draft.sessionId || "",
+        committedAt: Date.now(),
+    });
+}
 // ---------- Deck ----------
 
 function updateBatchBar() {
@@ -390,19 +411,20 @@ function updateBatchBar() {
     $("#lf_batch_commit").prop("disabled", !n);
 }
 
-// Header lorebook pill mirrors the wizard session's update target
+// The header target pill is owned by studio.js (it shows the lorebook in
+// Lorebook mode and the card in Character mode, and carries a card thumbnail),
+// so this module only asks the shell to refresh it instead of writing text
+// into #lf_book_pill_name itself - one writer, no fighting over the label.
 function renderBookPill() {
-    const target = getWizardSession().lorebookTarget;
-    $("#lf_book_pill_name").text(target || "none");
-    $("#lf_book_pill").toggleClass("is-set", !!target);
+    const root = document.getElementById("lf_studio_root");
+    root?.dispatchEvent(new CustomEvent("lf-pill-refresh"));
 }
-
 export function exportJson() {
     const drafts = getSessionDrafts();
     const chosen = drafts.filter(d => selected.has(d.id));
     const list = chosen.length ? chosen : drafts;
     if (!list.length) {
-        toastr.warning("No drafts to export yet.", "Lorebook Forge");
+        toastr.warning("No drafts to export yet.", "Lore Foundry");
         return;
     }
     const blob = new Blob([JSON.stringify(draftsToWorldJson(list), null, 2)], { type: "application/json" });
@@ -411,12 +433,86 @@ export function exportJson() {
     a.download = `lorebook-forge-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toastr.success(`Exported ${list.length} entr${list.length === 1 ? "y" : "ies"} — import via World Info → Import.`, "Lorebook Forge");
+    toastr.success(`Exported ${list.length} entr${list.length === 1 ? "y" : "ies"} — import via World Info → Import.`, "Lore Foundry");
 }
 
 // Static deck chrome (toolbar forms, batch bar, export) — wired once per Studio open
+// ---------- Receipts view ----------
+
+let artifactsTab = "entries";
+
+// The Artifacts panel has two views over the same work: the entries that are
+// still staged, and the receipts of what was already written to a book.
+function setArtifactsTab(tab) {
+    artifactsTab = tab === "receipts" ? "receipts" : "entries";
+    $("#lf_artifacts_entries").toggleClass("active", artifactsTab === "entries").attr("aria-selected", String(artifactsTab === "entries"));
+    $("#lf_artifacts_provenance").toggleClass("active", artifactsTab === "receipts").attr("aria-selected", String(artifactsTab === "receipts"));
+    $("#lf_drafts_list").toggleClass("lf-hidden", artifactsTab !== "entries");
+    $("#lf_receipts_list").toggleClass("lf-hidden", artifactsTab !== "receipts");
+    if (artifactsTab === "receipts") renderReceipts();
+}
+
+function receiptHtml(uid, r) {
+    const when = r.committedAt ? new Date(r.committedAt).toLocaleString() : "unknown time";
+    const origin = r.origin === "chat" ? "wizard chat" : (r.origin || "manual");
+    const src = r.sourceTitle ? `${escapeHtml(r.sourceTitle)}` : origin;
+    return `
+    <article class="lf-receipt" data-uid="${escapeHtml(String(uid))}">
+    <div class="lf-receipt-head">
+    <span class="lf-receipt-title">${escapeHtml(r.title || "Untitled")}</span>
+    <span class="lf-receipt-meta">uid ${escapeHtml(String(uid))} · ${escapeHtml(when)}</span>
+    </div>
+    <div class="lf-receipt-row"><span class="lf-receipt-label">From</span><span>${src}</span></div>
+    ${r.sourceUrl ? `<div class="lf-receipt-row"><span class="lf-receipt-label">URL</span><a href="${escapeHtml(r.sourceUrl)}" target="_blank" rel="noopener">${escapeHtml(r.sourceUrl)}</a></div>` : ""}
+    ${r.quote ? `<div class="lf-receipt-quote">${escapeHtml(r.quote)}</div>` : ""}
+    <div class="lf-receipt-actions">
+    <button class="lf-ghost-btn lf-receipt-copy" type="button">${icon("copy", "lf-ic-sm")}Copy receipt</button>
+    <button class="lf-ghost-btn lf-receipt-forget" type="button">${icon("trash", "lf-ic-sm")}Forget</button>
+    </div>
+    </article>`;
+}
+
+export function renderReceipts() {
+    const box = $("#lf_receipts_list");
+    if (!box.length) return;
+    const book = getWizardSession().lorebookTarget || "";
+    const all = getProvenance(book);
+    const rows = Object.entries(all)
+        .map(([uid, r]) => [uid, r])
+        .sort((a, b) => (b[1]?.committedAt || 0) - (a[1]?.committedAt || 0));
+    if (!book) {
+        box.html(`<div class="lf-pane-empty"><div class="lf-reader-empty-icon">🧾</div><h3>No target lorebook</h3><p>Receipts are kept per lorebook. Pick a target first.</p></div>`);
+        return;
+    }
+    box.html(rows.length
+        ? `<div class="lf-receipts-head">${rows.length} receipt${rows.length === 1 ? "" : "s"} for <b>${escapeHtml(book)}</b></div>` + rows.map(([uid, r]) => receiptHtml(uid, r)).join("")
+        : `<div class="lf-pane-empty"><div class="lf-reader-empty-icon">🧾</div><h3>No receipts yet</h3><p>Commit an entry and its provenance — source, quote and time — is recorded here.</p></div>`);
+}
+
 export function initDraftsDeck() {
-    // ---- Toolbar: three slide-open forms (content kept across toggles) ----
+    // ---- Artifacts: Entries / Receipts views ----------------
+if ($("#lf_drafts_list").length && !$("#lf_receipts_list").length) {
+    $("#lf_drafts_list").after(`<div id="lf_receipts_list" class="lf-receipts-list lf-hidden"></div>`);
+}
+$("#lf_artifacts_entries").off("click.lfart").on("click.lfart", () => setArtifactsTab("entries"));
+$("#lf_artifacts_provenance").off("click.lfart").on("click.lfart", () => setArtifactsTab("receipts"));
+document.getElementById("lf_studio_root")?.addEventListener("lf-receipts-changed", () => { if (artifactsTab === "receipts") renderReceipts(); });
+$("#lf_receipts_list").off("click.lfrec").on("click.lfrec", ".lf-receipt-forget", function () {
+    const uid = String($(this).closest(".lf-receipt").data("uid"));
+    const book = getWizardSession().lorebookTarget || "";
+    if (!book || !window.confirm(`Forget the receipt for entry ${uid} in "${book}"? The entry itself is not touched.`)) return;
+    setProvenance(book, uid, null);
+    renderReceipts();
+    toastr.success("Receipt removed.", "Lore Foundry");
+}).on("click.lfrec", ".lf-receipt-copy", function () {
+    const uid = String($(this).closest(".lf-receipt").data("uid"));
+    const book = getWizardSession().lorebookTarget || "";
+    navigator.clipboard.writeText(JSON.stringify({ lorebook: book, uid, ...getProvenance(book)[uid] }, null, 2))
+        .then(() => toastr.success("Receipt copied.", "Lore Foundry"))
+        .catch(err => toastr.error("Copy failed: " + err.message, "Lore Foundry"));
+});
+
+// ---- Toolbar: three slide-open forms (content kept across toggles) ----
     const toggleForm = (btnSel, formSel, focusSel) => {
         $(btnSel).on("click", () => {
             const form = $(formSel);
@@ -447,12 +543,12 @@ export function initDraftsDeck() {
         const title = String(wrap.find(".lf-deck-src-title").val()).trim();
         const text = String(wrap.find(".lf-deck-src-text").val());
         if (!text.trim()) {
-            toastr.warning("Paste some source text first.", "Lorebook Forge");
+            toastr.warning("Paste some source text first.", "Lore Foundry");
             return;
         }
         const src = addSource({ title, text });
         console.log(`[${extensionName}] Deck source added: "${src.title}" (${src.text.length} chars)`);
-        toastr.success(`Source staged: "${src.title}"`, "Lorebook Forge");
+        toastr.success(`Source staged: "${src.title}"`, "Lore Foundry");
         // Form content persists (toggle re-opens it) — just reset the fields
         wrap.slideUp(120).find(".lf-deck-src-title, .lf-deck-src-text").val("");
         renderDraftsList();
@@ -599,7 +695,7 @@ export function renderDraftsList() {
     try {
         const drafts = getSessionDrafts();
         const totalEntryText = drafts.reduce((n, d) => n + d.content.length, 0);
-        $("#lf_book_pill_kb").text(totalEntryText ? `${(totalEntryText / 1024).toFixed(1)} KB` : "");
+        if (getMode() === MODE_LOREBOOK) $("#lf_book_pill_kb").text(totalEntryText ? `${(totalEntryText / 1024).toFixed(1)} KB` : "");
         $("#lf_drafts_count").text(drafts.length || "");
 
         // Entries only: a flat list. Sources never render here (they live in the rail).
@@ -646,12 +742,12 @@ function renderImportForm() {
         const name = String(select.val() || "").trim();
         try {
             if (!name) {
-                toastr.warning("Pick a lorebook first.", "Lorebook Forge");
+                toastr.warning("Pick a lorebook first.", "Lore Foundry");
                 return;
             }
             const sourceTitle = `Lorebook: ${name}`;
             if (getWizardSession().sources.some(s => s.title === sourceTitle)) {
-                toastr.warning(`"${name}" is already imported as a source.`, "Lorebook Forge");
+                toastr.warning(`"${name}" is already imported as a source.`, "Lore Foundry");
                 return;
             }
             const raw = await loadLorebookEntries(name);
@@ -661,12 +757,12 @@ function renderImportForm() {
             const source = addSource({ title: sourceTitle, text, lorebook: { name, entries, modes } });
             setLorebookTarget(name);
             console.log(`[${extensionName}] Lorebook imported: "${name}" (${entries.length} entries indexed, ${text.length} chars of context)`);
-            toastr.success(`"${name}" imported — ${entries.length} entries indexed by title and keys. Pick what the AI sees.`, "Lorebook Forge");
+            toastr.success(`"${name}" imported — ${entries.length} entries indexed by title and keys. Pick what the AI sees.`, "Lore Foundry");
             renderDraftsList();
             manageLorebookSource(source);
         } catch (err) {
             console.error(`[${extensionName}] Lorebook import failed:`, err);
-            toastr.error(`Import failed: ${err.message}`, "Lorebook Forge");
+            toastr.error(`Import failed: ${err.message}`, "Lore Foundry");
         } finally {
             btn.prop("disabled", false);
         }
@@ -793,5 +889,5 @@ function sendDraftToWizard(id) {
     document.getElementById("lf_studio_root")?.dispatchEvent(
         new CustomEvent("lf-show-center", { detail: "wizard" }));
     requestAnimationFrame(() => $("#lf_wizard_input").trigger("focus"));
-    toastr.info(`"${d.title}" loaded into the Wizard.`, "Lorebook Forge");
+    toastr.info(`"${d.title}" loaded into the Wizard.`, "Lore Foundry");
 }

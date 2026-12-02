@@ -13,14 +13,20 @@
 // "lf-show-sources" (focus the deck).
 import { extension_settings } from "../../../../extensions.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
-import { extensionName } from "./config.js";
-import { icon } from "./helpers.js";
+import { extensionName, APP_NAME, MODE_LOREBOOK, MODE_CHARACTER } from "./config.js";
+import { escapeHtml, icon } from "./helpers.js";
 import { initResearch, getPageCache, closeReaderOverlay } from "./research.js";
 import { renderDraftsList, initDraftsDeck } from "./drafts.js";
 import { initWizard } from "./wizard.js";
 import { renderGraph } from "./graph.js";
+import { getWizardSession, getMode, setMode, getCardTarget, setCardTarget, setLorebookTarget } from "./wizardData.js";
+import { listCharacters, characterImageUrl } from "./cardCommit.js";
+import { listLorebooks } from "./wiData.js";
+import { initCardPane, renderCardPane } from "./cardPanel.js";
+import { renderSimulatePane } from "./simulatePane.js";
 
 let studioRoot = null;
+let activeCenter = "wizard";
 const railState = { research: true, drafts: true };
 
 // Swatch = the preset's signature accent (shown in the picker)
@@ -63,7 +69,8 @@ export function closeStudio() {
     document.removeEventListener("click", onOutsideClick);
     if (studioRoot) {
         studioRoot.remove();
-        studioRoot = null;
+studioRoot = null;
+activeCenter = "wizard";
         console.log(`[${extensionName}] Studio closed`);
     }
 }
@@ -112,19 +119,23 @@ function toggleThemeMenu(open) {
 
 function onOutsideClick(e) {
     if (!e.target.closest?.(".lf-theme-picker")) toggleThemeMenu(false);
+if (!e.target.closest?.(".lf-target-picker")) togglePillMenu(false);
 }
 
 // ---- Center workspace tabs: radio behavior — exactly one pane visible ----
 const CENTER_TABS = {
-    wizard:    { pane: "#lf_wizard",         tab: "#lf_tab_wizard" },
-    proposals: { pane: "#lf_proposals_pane", tab: "#lf_tab_proposals" },
-    reader:    { pane: "#lf_reader_pane",     tab: "#lf_tab_reader" },
-    // Fresh render every activation — the page cache may have grown since
-    graph:     { pane: "#lf_graph_pane",      tab: "#lf_tab_graph", onShow: () => renderGraph(getPageCache()) },
+wizard: { pane: "#lf_wizard", tab: "#lf_tab_wizard" },
+proposals: { pane: "#lf_proposals_pane", tab: "#lf_tab_proposals" },
+card: { pane: "#lf_card_pane", tab: "#lf_tab_card", onShow: () => renderCardPane() },
+reader: { pane: "#lf_reader_pane", tab: "#lf_tab_reader" },
+// Fresh render every activation — the page cache may have grown since
+graph: { pane: "#lf_graph_pane", tab: "#lf_tab_graph", onShow: () => renderGraph(getPageCache()) },
+simulate: { pane: "#lf_simulate_pane", tab: "#lf_tab_simulate", onShow: () => renderSimulatePane() },
 };
 
 function showCenter(name) {
-    if (!studioRoot || !CENTER_TABS[name]) return;
+if (!studioRoot || !CENTER_TABS[name]) return;
+activeCenter = name;
     for (const [key, { pane, tab }] of Object.entries(CENTER_TABS)) {
         const on = key === name;
         studioRoot.querySelector(pane).classList.toggle("lf-hidden", !on);
@@ -166,23 +177,35 @@ function buildStudio() {
     el.innerHTML = `
         <div class="lf-studio-page">
             <header class="lf-studio-header">
-                <div class="lf-studio-title">
-                    <span class="lf-studio-logo">${icon("hammer")}</span>
-                    <span class="lf-studio-name">Lorebook Forge</span>
-                    <span class="lf-studio-sub">Studio</span>
-                </div>
-                <button id="lf_book_pill" class="lf-book-pill" type="button" title="Update target — click to manage sources">
-                    ${icon("book")}<span class="lf-book-pill-label">Lorebook</span>
-                    <span id="lf_book_pill_name" class="lf-book-pill-name">none</span>
-                    <span id="lf_book_pill_kb" class="lf-book-pill-kb"></span>
-                </button>
-                <nav class="lf-tabs" role="tablist">
-                    <button id="lf_tab_wizard" class="lf-tab active" type="button" role="tab" aria-selected="true">${icon("wand")}Wizard</button>
-                    <button id="lf_tab_proposals" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("pull")}Proposals<span class="lf-tab-badge lf-hidden"></span></button>
-                    <button id="lf_tab_reader" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("search")}Search</button>
-                    <button id="lf_tab_graph" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("network")}Canon Map</button>
-                </nav>
-                <div class="lf-header-actions">
+<div class="lf-studio-title">
+    <span class="lf-studio-logo">${icon("hammer")}</span>
+    <span class="lf-studio-name">${APP_NAME}</span>
+    <span class="lf-studio-sub">Studio</span>
+</div>
+<div class="lf-mode-switch" role="radiogroup" aria-label="Authoring focus">
+    <button id="lf_mode_lorebook" class="lf-mode-btn" type="button" role="radio" aria-checked="false" data-mode="lorebook" title="Build and extend a lorebook">${icon("book", "lf-ic-sm")}Lorebook</button>
+    <button id="lf_mode_character" class="lf-mode-btn" type="button" role="radio" aria-checked="false" data-mode="character" title="Author or update a character card">${icon("user", "lf-ic-sm")}Character</button>
+</div>
+<div class="lf-target-picker">
+    <button id="lf_book_pill" class="lf-book-pill" type="button" aria-haspopup="dialog" aria-expanded="false" title="Current target — click to change it">
+        <img id="lf_pill_thumb" class="lf-pill-thumb" alt="" hidden />
+        <span id="lf_pill_ic" class="lf-pill-ic">${icon("book", "lf-ic-sm")}</span>
+        <span id="lf_pill_label" class="lf-book-pill-label">Lorebook</span>
+        <span id="lf_book_pill_name" class="lf-book-pill-name">none</span>
+        <span id="lf_book_pill_kb" class="lf-book-pill-kb"></span>
+        ${icon("chevron", "lf-ic-sm")}
+    </button>
+    <div id="lf_pill_menu" class="lf-pill-menu" hidden></div>
+</div>
+<nav class="lf-tabs" role="tablist">
+    <button id="lf_tab_wizard" class="lf-tab active" type="button" role="tab" aria-selected="true">${icon("wand")}Wizard</button>
+    <button id="lf_tab_proposals" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("pull")}Proposals<span class="lf-tab-badge lf-hidden"></span></button>
+    <button id="lf_tab_card" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("user")}Card</button>
+    <button id="lf_tab_reader" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("search")}Search</button>
+    <button id="lf_tab_graph" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("network")}Canon Map</button>
+    <button id="lf_tab_simulate" class="lf-tab" type="button" role="tab" aria-selected="false">${icon("activity")}Simulate</button>
+</nav>
+<div class="lf-header-actions">
                     <div id="lf_context_chip" class="lf-context-chip lf-hidden" title="Token estimate of the active sources staged for the Wizard">
                         ${icon("database", "lf-ic-sm")}<span>Context: <strong class="lf-mono"></strong> tok</span>
                     </div>
@@ -201,7 +224,7 @@ function buildStudio() {
                         </div>
                     </div>
                     <button class="lf-ghost-btn lf-export-json" type="button" title="Download staged drafts as a SillyTavern lorebook (.json)">${icon("download")}Export JSON</button>
-                    <button id="lf_settings_gear" class="lf-icon-btn" type="button" title="Open Lorebook Forge settings in the Extensions panel">${icon("gear")}</button>
+                    <button id="lf_settings_gear" class="lf-icon-btn" type="button" title="Open Lore Foundry settings in the Extensions panel">${icon("gear")}</button>
                     <button class="lf-studio-close lf-icon-btn" type="button" title="Close (Esc)">${icon("x")}</button>
                 </div>
             </header>
@@ -286,11 +309,31 @@ function buildStudio() {
                     <div class="lf-pane lf-graph-pane lf-hidden" id="lf_graph_pane">
                         <div id="lf_graph"></div>
                     </div>
-                </section>
+                <section id="lf_card_pane" class="lf-pane lf-card-pane lf-hidden">
+<div class="lf-pane-header">
+    <span class="lf-tile">${icon("user")}</span>
+    <span class="lf-pane-title">Card</span>
+    <span class="lf-pane-hint">The working copy being authored. Edits stay in the project until you apply them — the card is written field by field, then re-read to verify.</span>
+</div>
+<div id="lf_card_body" class="lf-card-body"></div>
+</section>
+<section id="lf_simulate_pane" class="lf-pane lf-simulate-pane lf-hidden">
+<div class="lf-pane-header">
+    <span class="lf-tile">${icon("activity")}</span>
+    <span class="lf-pane-title">Simulate</span>
+    <span class="lf-pane-hint">Dry-run the World Info engine: which entries fire on a scene, in what order, and what they cost.</span>
+</div>
+<div id="lf_simulate_body" class="lf-simulate-body"></div>
+</section>
+</section>
                 <aside class="lf-panel lf-panel-drafts">
                     <div id="lf_drafts_resize" class="lf-drafts-resize" title="Drag to resize"></div>
                     <div class="lf-panel-header">
-                        ${icon("layers", "lf-ic-accent2")}<span>Entries</span>
+                        ${icon("layers", "lf-ic-accent2")}<span>Artifacts</span>
+<span class="lf-artifacts-tabs" role="tablist">
+    <button id="lf_artifacts_entries" class="lf-artifacts-tab active" type="button" role="tab" aria-selected="true">Entries</button>
+    <button id="lf_artifacts_provenance" class="lf-artifacts-tab" type="button" role="tab" aria-selected="false">Receipts</button>
+</span>
                         <span id="lf_drafts_count" class="lf-count"></span>
                         <button class="lf-icon-btn lf-panel-collapse" type="button" data-panel="drafts" title="Collapse">${icon("panelRight")}</button>
                     </div>
@@ -310,7 +353,7 @@ function buildStudio() {
             </div>
             <footer class="lf-studio-statusbar">
                 <span class="lf-status-dot"></span>
-                <span id="lf_studio_status">Ready — scrape the web in the Reader; agreed Wizard entries land in Entries.</span>
+                <span id="lf_studio_status">Ready — research in the rail, agree in the Wizard, review in Proposals, then write from Card or Artifacts.</span>
             </footer>
         </div>
     `;
@@ -326,7 +369,7 @@ function buildStudio() {
     el.querySelector("#lf_settings_gear").addEventListener("click", () => {
         const drawer = document.querySelector("#extensions_settings2 .lorebook-forge-settings, #extensions_settings .lorebook-forge-settings");
         if (!drawer) {
-            toastr.info("The Extensions panel isn't mounted — open it from the ST extensions menu, then use the gear again.", "Lorebook Forge");
+            toastr.info("The Extensions panel isn't mounted — open it from the ST extensions menu, then use the gear again.", "Lore Foundry");
             return;
         }
         const toggle = drawer.querySelector(".inline-drawer-toggle");
@@ -337,7 +380,9 @@ function buildStudio() {
     for (const btn of el.querySelectorAll(".lf-panel-collapse")) {
         btn.addEventListener("click", () => toggleSidePanel(btn.dataset.panel, false));
     }
-    el.querySelector("#lf_book_pill").addEventListener("click", focusDeck);
+    el.querySelector("#lf_mode_lorebook").addEventListener("click", () => applyMode(MODE_LOREBOOK));
+el.querySelector("#lf_mode_character").addEventListener("click", () => applyMode(MODE_CHARACTER));
+el.querySelector("#lf_book_pill").addEventListener("click", (e) => { e.stopPropagation(); togglePillMenu(); });
 
     el.querySelector("#lf_theme_btn").addEventListener("click", () => toggleThemeMenu());
     for (const item of el.querySelectorAll(".lf-theme-item")) {
@@ -352,7 +397,10 @@ function buildStudio() {
 
     // research.js asks for the Reader tab; wizard.js and drafts.js ask for
     // the deck — native DOM events on the root (no circular imports).
-    el.addEventListener("lf-show-reader", () => showCenter("reader"));
+    el.addEventListener("lf-mode-changed", () => renderTargetPill());
+el.addEventListener("lf-pill-refresh", () => renderTargetPill());
+el.addEventListener("lf-target-changed", () => { renderTargetPill(); renderDraftsList(); });
+el.addEventListener("lf-show-reader", () => showCenter("reader"));
     el.addEventListener("lf-show-center", (e) => showCenter(e.detail));
     el.addEventListener("lf-show-sources", focusDeck);
     el.addEventListener("lf-show-entries", () => toggleSidePanel("drafts", true));
@@ -380,9 +428,177 @@ export function openStudio() {
     initDraftsDeck();      // batch bar + export (fresh DOM each open)
     renderDraftsList();    // drafts into the panel
     initWizard();          // wizard + sources + proposals (fresh DOM each open)
-    initDraftsResizer();   // drag handle on the drafts panel
+    initDraftsResizer();
+initCardPane(); // card sheet handlers (fresh DOM each open)
+renderTargetPill(); // mode switch + target pill
+applyMode(getMode()); // honor the last focus   // drag handle on the drafts panel
 
     document.addEventListener("keydown", onStudioEsc);
     document.addEventListener("click", onOutsideClick);
     console.log(`[${extensionName}] Studio opened`);
+}
+// ---- Lore Foundry v0.3.0: mode switch + target pill ----
+// A project is either a lorebook (build/extend a World Info book) or a
+// character card (author/update a card, optionally embedding the book).
+// The pill is a VIEW over the session: lorebook mode shows the book target,
+// character mode shows the card target. It stores nothing of its own.
+export function renderTargetPill() {
+    if (!studioRoot) return;
+    const mode = getMode();
+    const isChar = mode === MODE_CHARACTER;
+    const book = getWizardSession().lorebookTarget || "";
+    const card = getCardTarget();
+    studioRoot.dataset.mode = mode;
+
+    for (const btn of studioRoot.querySelectorAll(".lf-mode-btn")) {
+        const on = btn.dataset.mode === mode;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-checked", String(on));
+    }
+
+    const pill = studioRoot.querySelector("#lf_book_pill");
+    const thumb = studioRoot.querySelector("#lf_pill_thumb");
+    const pillIcon = studioRoot.querySelector("#lf_pill_ic");
+    const label = studioRoot.querySelector("#lf_pill_label");
+    const nameEl = studioRoot.querySelector("#lf_book_pill_name");
+    const kbEl = studioRoot.querySelector("#lf_book_pill_kb");
+
+    label.textContent = isChar ? "Card" : "Lorebook";
+    pill.classList.toggle("is-card", isChar);
+    if (isChar) {
+        const has = !!(card.avatar || card.name);
+        nameEl.textContent = card.name || card.avatar || "none";
+        pill.classList.toggle("is-set", has);
+        thumb.hidden = !card.avatar;
+        pillIcon.hidden = !!card.avatar;
+        if (card.avatar) thumb.src = characterImageUrl(card.avatar);
+        kbEl.textContent = "";
+    } else {
+        nameEl.textContent = book || "none";
+        pill.classList.toggle("is-set", !!book);
+        thumb.hidden = true;
+        pillIcon.hidden = false;
+    }
+    studioRoot.querySelector("#lf_tab_card").classList.toggle("lf-tab-muted", !isChar);
+}
+
+// Switch authoring focus and show the pane that belongs to it.
+export function applyMode(mode) {
+    if (!studioRoot) return;
+    setMode(mode);
+    renderTargetPill();
+    showCenter(mode === MODE_CHARACTER ? "card" : "wizard");
+    document.dispatchEvent(new CustomEvent("lf-mode-changed"));
+}
+
+function togglePillMenu(open) {
+    const menu = studioRoot?.querySelector("#lf_pill_menu");
+    if (!menu) return;
+    const on = open ?? menu.hidden;
+    menu.hidden = !on;
+    studioRoot.querySelector("#lf_book_pill").setAttribute("aria-expanded", String(on));
+    if (on) renderPillMenu();
+}
+
+async function renderPillMenu() {
+    const menu = studioRoot?.querySelector("#lf_pill_menu");
+    if (!menu) return;
+    const isChar = getMode() === MODE_CHARACTER;
+    menu.innerHTML = isChar
+        ? "<div class='lf-pill-menu-label'>Target card</div>"
+          + "<div class='lf-pill-menu-actions'>"
+          + "<button id='lf_pill_card_upload' class='lf-ghost-btn' type='button'>" + icon("image", "lf-ic-sm") + "Pick a card PNG...</button>"
+          + "<button id='lf_pill_card_new' class='lf-ghost-btn' type='button'>" + icon("plus", "lf-ic-sm") + "New empty card</button>"
+          + "</div>"
+          + "<input id='lf_pill_card_search' class='text_pole lf-text-input' type='text' placeholder='Filter cards...' autocomplete='off' />"
+          + "<div id='lf_pill_list' class='lf-pill-list'><div class='lf-pill-empty'>Loading...</div></div>"
+          + "<input id='lf_pill_card_file' type='file' accept='image/png' hidden />"
+        : "<div class='lf-pill-menu-label'>Target lorebook</div>"
+          + "<div id='lf_pill_list' class='lf-pill-list'><div class='lf-pill-empty'>Loading...</div></div>"
+          + "<div class='lf-pill-menu-actions'><button id='lf_pill_book_none' class='lf-ghost-btn' type='button'>Clear target</button></div>";
+
+    const list = menu.querySelector("#lf_pill_list");
+    if (isChar) {
+        const card = getCardTarget();
+        const cards = listCharacters();
+        const draw = (filterText) => {
+            const q = String(filterText || "").toLowerCase();
+            const rows = cards.filter(c => !q || c.name.toLowerCase().includes(q));
+            list.innerHTML = rows.length
+                ? rows.slice(0, 400).map(c => "<button class='lf-pill-item" + (c.avatar === card.avatar ? " active" : "") + "' type='button' data-avatar='" + escapeHtml(c.avatar) + "' data-name='" + escapeHtml(c.name) + "'>"
+                    + "<img class='lf-pill-item-thumb' src='" + escapeHtml(characterImageUrl(c.avatar)) + "' alt='' loading='lazy' />"
+                    + "<span class='lf-pill-item-name'>" + escapeHtml(c.name) + "</span>"
+                    + "<span class='lf-pill-item-meta'>" + (c.bookEntries ? c.bookEntries + " book" : "") + "</span></button>").join("")
+                : "<div class='lf-pill-empty'>No card matches.</div>";
+        };
+        draw("");
+        menu.querySelector("#lf_pill_card_search").addEventListener("input", (e) => draw(e.target.value));
+        list.addEventListener("click", (e) => {
+            const item = e.target.closest(".lf-pill-item");
+            if (!item) return;
+            setCardTarget({ avatar: item.dataset.avatar, name: item.dataset.name });
+            togglePillMenu(false);
+            renderTargetPill();
+            renderCardPane();
+        });
+        menu.querySelector("#lf_pill_card_new").addEventListener("click", () => {
+            setCardTarget({ avatar: "", name: "" });
+            togglePillMenu(false);
+            renderTargetPill();
+            renderCardPane();
+        });
+        menu.querySelector("#lf_pill_card_upload").addEventListener("click", () => menu.querySelector("#lf_pill_card_file").click());
+        menu.querySelector("#lf_pill_card_file").addEventListener("change", async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                const commit = await import("./cardCommit.js");
+                const data = await import("./cardData.js");
+                const avatar = await commit.importCharacterPng(file);
+                if (!avatar) return;
+                try {
+                    const raw = await commit.fetchCharacter(avatar);
+                    setCardTarget({ avatar, name: String(raw?.name || avatar) });
+                    data.setCardDraft ? null : null;
+                    const { setCardDraft } = await import("./cardDrafts.js");
+                    setCardDraft(data.fieldsFromCharacter(raw));
+                } catch (err) {
+                    console.warn("[lorebook-forge] Could not seed the imported card:", err);
+                    setCardTarget({ avatar, name: avatar });
+                }
+                togglePillMenu(false);
+                renderTargetPill();
+                renderCardPane();
+            } catch (err) {
+                console.error("[lorebook-forge] Card import failed:", err);
+                toastr.error("Import failed: " + err.message, APP_NAME);
+            }
+        });
+        return;
+    }
+
+    const book = getWizardSession().lorebookTarget || "";
+    try {
+        const books = await listLorebooks();
+        list.innerHTML = books.length
+            ? books.map(b => "<button class='lf-pill-item" + (b.name === book ? " active" : "") + "' type='button' data-book='" + escapeHtml(b.name) + "'>"
+                + icon("book", "lf-ic-sm") + "<span class='lf-pill-item-name'>" + escapeHtml(b.name) + "</span></button>").join("")
+            : "<div class='lf-pill-empty'>No lorebooks found.</div>";
+        list.addEventListener("click", (e) => {
+            const item = e.target.closest(".lf-pill-item");
+            if (!item) return;
+            setLorebookTarget(item.dataset.book);
+            togglePillMenu(false);
+            renderTargetPill();
+            renderDraftsList();
+        });
+    } catch (err) {
+        list.innerHTML = "<div class='lf-pill-empty'>Could not list lorebooks: " + escapeHtml(err.message) + "</div>";
+    }
+    menu.querySelector("#lf_pill_book_none").addEventListener("click", () => {
+        setLorebookTarget("");
+        togglePillMenu(false);
+        renderTargetPill();
+        renderDraftsList();
+    });
 }

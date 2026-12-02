@@ -3432,3 +3432,400 @@
     #lf_studio_root .lf-browser-bulkbtns { margin-left: 0; }
 }
 
+/* ==========================================================================
+   Lore Foundry v0.3.0 — authoring modes, target pill, Card + Simulate panes,
+   Artifacts views. Same token vocabulary as the rest of the Studio (--lfs-*),
+   so the new chrome inherits the theme instead of inventing a palette.
+   ========================================================================== */
+
+/* ---- Mode switch: Lorebook | Character ----
+   A radiogroup, not decorative tabs: it states what the project is. ---- */
+#lf_studio_root .lf-mode-switch {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 3px;
+    background: var(--lfs-bg-deep);
+    border: 1px solid var(--lfs-border);
+    border-radius: calc(var(--lfs-radius) + 2px);
+}
+
+#lf_studio_root .lf-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 0;
+    border-radius: var(--lfs-radius);
+    background: transparent;
+    color: var(--lfs-text-dim);
+    font-family: var(--lfs-font-ui);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+#lf_studio_root .lf-mode-btn .lf-ic { width: 13px; height: 13px; }
+#lf_studio_root .lf-mode-btn:hover { color: var(--lfs-text); }
+#lf_studio_root .lf-mode-btn.active {
+    background: color-mix(in srgb, var(--lfs-accent2) 16%, transparent);
+    color: var(--lfs-text);
+}
+#lf_studio_root[data-mode="character"] .lf-mode-btn.active {
+    background: color-mix(in srgb, var(--lfs-accent3) 18%, transparent);
+}
+
+/* ---- Target pill: one control, two meanings (book or card) ---- */
+#lf_studio_root .lf-target-picker { position: relative; flex-shrink: 0; }
+#lf_studio_root .lf-book-pill-label {
+    color: var(--lfs-text-faint);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+#lf_studio_root .lf-book-pill[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--lfs-accent2) 65%, transparent);
+}
+#lf_studio_root .lf-pill-thumb {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--lfs-border-strong);
+}
+#lf_studio_root .lf-pill-ic { display: inline-flex; }
+#lf_studio_root .lf-book-pill.is-card.is-set {
+    border-color: color-mix(in srgb, var(--lfs-accent3) 55%, transparent);
+    background: color-mix(in srgb, var(--lfs-accent3) 10%, transparent);
+}
+
+/* The picker: a floating list under the pill (never a native <select> —
+   cards need thumbnails and search). */
+#lf_studio_root .lf-pill-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 60;
+    width: 340px;
+    max-height: 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    background: var(--lfs-card, var(--lfs-surface));
+    border: 1px solid var(--lfs-border-strong);
+    border-radius: var(--lfs-radius-lg);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+#lf_studio_root .lf-pill-menu-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--lfs-text-faint);
+}
+#lf_studio_root .lf-pill-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#lf_studio_root .lf-pill-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    max-height: 300px;
+}
+#lf_studio_root .lf-pill-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 7px;
+    border: 0;
+    border-radius: var(--lfs-radius);
+    background: transparent;
+    color: var(--lfs-text);
+    font-size: 0.82rem;
+    text-align: left;
+    cursor: pointer;
+}
+#lf_studio_root .lf-pill-item:hover { background: var(--lfs-surface-2); }
+#lf_studio_root .lf-pill-item.active {
+    background: color-mix(in srgb, var(--lfs-accent2) 14%, transparent);
+}
+#lf_studio_root .lf-pill-item-thumb {
+    width: 26px;
+    height: 26px;
+    object-fit: cover;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+#lf_studio_root .lf-pill-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf_studio_root .lf-pill-item-meta { color: var(--lfs-text-faint); font-size: 0.72rem; }
+#lf_studio_root .lf-pill-empty { padding: 8px 6px; color: var(--lfs-text-faint); font-size: 0.82rem; }
+
+/* Card tab is muted while the project authors a lorebook (it stays usable). */
+#lf_studio_root .lf-tab.lf-tab-muted { opacity: 0.55; }
+#lf_studio_root .lf-tab.lf-tab-muted:hover { opacity: 1; }
+
+/* ---- Card pane ---- */
+#lf_studio_root .lf-card-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 14px 28px;
+}
+#lf_studio_root .lf-card-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--lfs-border);
+    margin-bottom: 12px;
+}
+#lf_studio_root .lf-card-target { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+#lf_studio_root .lf-card-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: calc(var(--lfs-radius) + 2px);
+    object-fit: cover;
+    border: 1px solid var(--lfs-border-strong);
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    color: var(--lfs-text-faint);
+    background: var(--lfs-bg-deep);
+}
+#lf_studio_root .lf-card-target-name { font-weight: 600; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf_studio_root .lf-card-target-file { color: var(--lfs-text-faint); font-size: 0.74rem; font-family: var(--lfs-font-mono); }
+#lf_studio_root .lf-card-portrait { cursor: pointer; font-size: 0.78rem; color: var(--lfs-text-dim); }
+#lf_studio_root .lf-card-main {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    #lf_studio_root .lf-card-main { grid-template-columns: minmax(0, 1fr); }
+}
+#lf_studio_root .lf-card-index {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+#lf_studio_root .lf-index-group-label {
+    margin-top: 8px;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--lfs-text-faint);
+}
+#lf_studio_root .lf-card-index-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: var(--lfs-radius);
+    font-size: 0.8rem;
+    color: var(--lfs-text-dim);
+    cursor: pointer;
+}
+#lf_studio_root .lf-card-index-row:hover { background: var(--lfs-surface-2); color: var(--lfs-text); }
+#lf_studio_root .lf-idx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf_studio_root .lf-idx-tok { font-family: var(--lfs-font-mono); font-size: 0.7rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-idx-dot {
+    width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+    background: color-mix(in srgb, var(--lfs-accent3) 80%, transparent);
+    opacity: 0;
+}
+#lf_studio_root .lf-card-index-row.changed .lf-idx-dot { opacity: 1; }
+#lf_studio_root .lf-idx-prop {
+    width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+    background: color-mix(in srgb, var(--lfs-warn) 85%, transparent);
+}
+
+#lf_studio_root .lf-card-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#lf_studio_root .lf-card-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--lfs-radius);
+}
+#lf_studio_root .lf-card-field.changed {
+    border-color: color-mix(in srgb, var(--lfs-accent3) 45%, transparent);
+    background: color-mix(in srgb, var(--lfs-accent3) 6%, transparent);
+}
+#lf_studio_root .lf-card-field-head { display: flex; align-items: baseline; gap: 8px; }
+#lf_studio_root .lf-card-field-label { font-weight: 600; font-size: 0.82rem; }
+#lf_studio_root .lf-card-field-hint { color: var(--lfs-text-faint); font-size: 0.72rem; flex: 1; min-width: 0; }
+#lf_studio_root .lf-card-field-tok { font-family: var(--lfs-font-mono); font-size: 0.7rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-card-badge {
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--lfs-warn) 20%, transparent);
+    color: var(--lfs-text);
+}
+#lf_studio_root .lf-card-textarea, #lf_studio_root .lf-card-input {
+    width: 100%;
+    font-family: var(--lfs-font-ui);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    resize: vertical;
+}
+#lf_studio_root .lf-card-lorebook-note { font-size: 0.75rem; color: var(--lfs-text-faint); }
+
+/* Proposal strip inside the card sheet */
+#lf_studio_root .lf-card-props { display: flex; flex-direction: column; gap: 6px; }
+#lf_studio_root .lf-card-prop {
+    border: 1px solid color-mix(in srgb, var(--lfs-warn) 40%, transparent);
+    border-radius: var(--lfs-radius);
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--lfs-warn) 7%, transparent);
+}
+#lf_studio_root .lf-prop-value { font-size: 0.82rem; white-space: pre-wrap; max-height: 140px; overflow: auto; }
+#lf_studio_root .lf-card-embedbar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px;
+    border: 1px dashed var(--lfs-border-strong);
+    border-radius: var(--lfs-radius);
+}
+#lf_studio_root .lf-card-valid, #lf_studio_root .lf-card-issue { font-size: 0.78rem; }
+#lf_studio_root .lf-card-issue { color: color-mix(in srgb, var(--lfs-warn) 85%, var(--lfs-text)); }
+#lf_studio_root .lf-card-diff { border: 1px solid var(--lfs-border); border-radius: var(--lfs-radius); }
+#lf_studio_root .lf-card-diff-head { padding: 6px 10px; font-size: 0.78rem; font-weight: 600; border-bottom: 1px solid var(--lfs-border); }
+#lf_studio_root .lf-card-diff-body { padding: 8px 10px; font-family: var(--lfs-font-mono); font-size: 0.76rem; max-height: 320px; overflow: auto; }
+#lf_studio_root .lf-card-footer {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0 4px;
+    background: var(--lfs-bg);
+    border-top: 1px solid var(--lfs-border);
+}
+#lf_studio_root .lf-card-footer-hint { flex: 1; min-width: 0; color: var(--lfs-text-faint); font-size: 0.74rem; }
+#lf_studio_root .lf-card-metric { font-family: var(--lfs-font-mono); font-size: 0.74rem; color: var(--lfs-text-dim); }
+
+/* ---- Simulate pane ---- */
+#lf_studio_root .lf-simulate-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 24px; }
+#lf_studio_root .lf-sim-head { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+#lf_studio_root .lf-sim-book { display: flex; flex-direction: column; gap: 4px; min-width: 240px; }
+#lf_studio_root .lf-sim-book span { font-size: 0.72rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-sim-text {
+    width: 100%;
+    min-height: 90px;
+    font-family: var(--lfs-font-display);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    resize: vertical;
+}
+#lf_studio_root .lf-sim-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+#lf_studio_root .lf-sim-summary { font-weight: 600; font-size: 0.86rem; }
+#lf_studio_root .lf-sim-counts { color: var(--lfs-text-faint); font-size: 0.78rem; }
+#lf_studio_root .lf-sim-list { display: flex; flex-direction: column; gap: 3px; }
+#lf_studio_root .lf-sim-row {
+    display: grid;
+    grid-template-columns: 10px 62px minmax(0, 1fr) 72px 70px;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--lfs-radius);
+    border: 1px solid transparent;
+    font-size: 0.8rem;
+}
+#lf_studio_root .lf-sim-row.active {
+    border-color: color-mix(in srgb, var(--lfs-good) 45%, transparent);
+    background: color-mix(in srgb, var(--lfs-good) 8%, transparent);
+}
+#lf_studio_root .lf-sim-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lfs-border-strong); }
+#lf_studio_root .lf-sim-row.active .lf-sim-dot { background: var(--lfs-good); }
+#lf_studio_root .lf-sim-pos, #lf_studio_root .lf-sim-order, #lf_studio_root .lf-sim-tok {
+    font-family: var(--lfs-font-mono);
+    font-size: 0.72rem;
+    color: var(--lfs-text-faint);
+}
+#lf_studio_root .lf-sim-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf_studio_root .lf-sim-why { font-size: 0.72rem; color: var(--lfs-text-dim); }
+#lf_studio_root .lf-sim-hint, #lf_studio_root .lf-sim-foot-hint { color: var(--lfs-text-faint); font-size: 0.76rem; }
+
+/* ---- Artifacts: Entries / Receipts ---- */
+#lf_studio_root .lf-artifacts-tabs { display: inline-flex; gap: 2px; margin-left: auto; }
+#lf_studio_root .lf-artifacts-tab {
+    padding: 2px 9px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--lfs-text-faint);
+    font-family: var(--lfs-font-ui);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+#lf_studio_root .lf-artifacts-tab:hover { color: var(--lfs-text); }
+#lf_studio_root .lf-artifacts-tab.active {
+    background: color-mix(in srgb, var(--lfs-accent2) 16%, transparent);
+    color: var(--lfs-text);
+}
+#lf_studio_root .lf-receipts-list { padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+#lf_studio_root .lf-receipts-head { font-size: 0.76rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-receipt {
+    border: 1px solid var(--lfs-border);
+    border-radius: calc(var(--lfs-radius) + 2px);
+    padding: 8px 10px;
+    background: var(--lfs-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+#lf_studio_root .lf-receipt-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+#lf_studio_root .lf-receipt-title { font-weight: 600; font-size: 0.85rem; flex: 1; min-width: 0; }
+#lf_studio_root .lf-receipt-meta { font-family: var(--lfs-font-mono); font-size: 0.7rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-receipt-row { display: flex; gap: 8px; font-size: 0.78rem; }
+#lf_studio_root .lf-receipt-label { width: 42px; flex-shrink: 0; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-receipt-quote {
+    font-family: var(--lfs-font-display);
+    font-style: italic;
+    font-size: 0.8rem;
+    color: var(--lfs-text-dim);
+    border-left: 2px solid var(--lfs-border-strong);
+    padding-left: 8px;
+    max-height: 90px;
+    overflow: auto;
+}
+#lf_studio_root .lf-receipt-actions { display: flex; gap: 6px; }
+
+/* Field proposals: a card field renders like a field, not like an entry. */
+#lf_studio_root .lf-proposal-field .lf-field-box {
+    font-family: var(--lfs-font-display);
+    white-space: pre-wrap;
+    max-height: 260px;
+    overflow: auto;
+}
+#lf_studio_root .lf-field-clip { max-height: 180px; }
+
+/* ---- Character panel entry point (public/index.html #lf_char_open) ---- */
+#rm_button_selected_ch { position: relative; }
+.lf-char-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 6px;
+    border-radius: 6px;
+    color: var(--SmartThemeEmColor, inherit);
+    cursor: pointer;
+    opacity: 0.65;
+    transition: opacity 0.15s ease, background 0.15s ease;
+    vertical-align: middle;
+}
+.lf-char-open[hidden] { display: none; }
+.lf-char-open:hover {
+    opacity: 1;
+    background: rgba(128, 128, 128, 0.18);
+}

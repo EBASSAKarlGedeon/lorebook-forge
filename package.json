@@ -1,9 +1,9 @@
 {
-  "name": "lorebook-forge",
-  "version": "0.2.0",
+  "name": "lore-foundry",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "SillyTavern lorebook drafting wizard — extend an existing lorebook from research sources.",
+  "description": "Lore Foundry — author and maintain character cards and lorebooks in SillyTavern.",
   "scripts": {
     "test": "node --test \"tests/**/*.test.mjs\""
   }

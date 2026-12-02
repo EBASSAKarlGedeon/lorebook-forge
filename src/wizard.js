@@ -8,22 +8,28 @@
 // drafts.js. Source management lives there too — the wizard reads sources
 // via activeSources().
 // Proposals come ONLY from what the user agreed to in the chat (wizardExtract).
-import { extensionName } from "./config.js";
+import { extensionName, MODE_CHARACTER } from "./config.js";
 import { escapeHtml, verifyQuote, icon, keysHtml, clampContextTokens, estimateTokens } from "./helpers.js";
 import { getContext } from "../../../../extensions.js";
 import { getSettings } from "./settings.js";
-import { getWizardSession, activeSources,
+import { getWizardSession, getMode, activeSources,
          pushWizardMessage, clearWizardMessages,
          addWizardProposals, updateWizardProposal,
          listWizardSessions, createWizardSession, switchWizardSession,
          deleteWizardSession, renameWizardSession,
          editWizardMessage, deleteWizardMessage } from "./wizardData.js";
-import { wizardChat, wizardExtract, omittedSourceTitles, selectHistory } from "./llmData.js";
+import { wizardChat, wizardExtract, cardExtract, omittedSourceTitles, selectHistory } from "./llmData.js";
 import { saveDraft, renderDraftsList, updateResearchRail, clearSelection, getDrafts } from "./drafts.js";
 import { applyUpdateToLorebook } from "./wiData.js";
+import { CARD_FIELDS, CARD_FIELD_BY_KEY, buildCardContextText, normalizeTags } from "./cardData.js";
+import { getCardDraft, patchCardDraft } from "./cardDrafts.js";
+import { setProvenance } from "./wizardData.js";
+import { renderCardPane } from "./cardPanel.js";
 
 const SEND_LABEL = `${icon("send")}Send`;
 const EXTRACT_LABEL = `${icon("zap")}Propose from chat`;
+// The extract button reads differently per mode (entries vs card fields).
+const extractLabel = () => getMode() === MODE_CHARACTER ? `${icon("zap")}Propose fields` : EXTRACT_LABEL;
 
 // Quick-forge chips: canned wizard prompts (they go through onSend like typed text)
 const QUICK_FORGE = [
@@ -32,6 +38,30 @@ const QUICK_FORGE = [
     { icon: "compress", label: "Compress tokens", prompt: "Which facts in the sources are essential for roleplay and which are trivia? Propose a token-lean structure for the entries: what to keep, what to merge, what to cut." },
     { icon: "pencil", label: "Draft entries", prompt: "Draft entries for the main entities in the active sources: one complete block per entity (ENTRY / KEYS / CONTENT), for my review. Stay within what the sources say." },
 ];
+
+// Card mode has its own chips: the useful openings for authoring a card are
+// prose passes (voice, hook, greetings), not lorebook key work.
+const CARD_QUICK = [
+{ icon: "user", label: "Draft description", prompt: "Draft the character description for this card from the sources and canon: appearance, role, voice and what makes them distinct. Keep it as one field, ready to paste." },
+{ icon: "sparkles", label: "Personality pass", prompt: "Write the personality field for this card: temperament, habits, speech quirks, contradictions, and how they behave under pressure. One field, ready to paste." },
+{ icon: "send", label: "Opening message", prompt: "Write the first message for this card: a scene that establishes who they are, where we are, and a hook the player can answer. Include *actions* in asterisks and spoken lines in quotes." },
+{ icon: "quote", label: "Example dialogue", prompt: "Write mes_example for this card: a short exchange in <START> format that demonstrates the character voice and how they answer different tones." },
+{ icon: "book", label: "Embedded book?", prompt: "Does this character need a lorebook embedded in the card? If yes, list the entries it needs (title + one-line purpose) and whether an existing lorebook should be reused." },
+];
+
+function quickForge() {
+return getMode() === MODE_CHARACTER ? CARD_QUICK : QUICK_FORGE;
+}
+
+// What the wizard should know about the card being authored: the field keys it
+// may propose, plus the current text so it rewrites rather than reinvents.
+function cardBrief() {
+const draft = getCardDraft();
+if (!draft) return "";
+const fields = CARD_FIELDS.map(f => f.key).join(", ");
+const text = buildCardContextText(draft) || "(empty card)";
+return `ALLOWED FIELD KEYS: ${fields}\n\nCURRENT CARD:\n${text}`;
+}
 
 // Every session change (switch / create / delete / rename) must refresh
 // BOTH the wizard console AND the deck + left rail. The deck/rail are owned
@@ -124,7 +154,47 @@ const VERDICTS = {
     missing:  { icon: "✕", label: "Unverified", title: "NOT found in the chat or sources", cls: "missing" },
 };
 
+// One card field, staged for review. Same evidence contract as an entry card;
+// the unit of review is a field's full replacement text, because a card field
+// is replaced wholesale, never merged line by line.
+function fieldCardHtml(p, verdict) {
+    const v = VERDICTS[verdict];
+    const meta = CARD_FIELD_BY_KEY[p.field] || { label: p.field, hint: "" };
+    const text = String(p.value ?? "");
+    const long = text.length > 500;
+    const footer = p.status === "pending"
+        ? `
+        <div class="lf-proposal-actions">
+        <button class="menu_button lf-btn-primary lf-proposal-accept" type="button">${icon("check")}Set this field</button>
+        <button class="menu_button lf-proposal-reject" type="button">Reject</button>
+        <button class="lf-ghost-btn lf-proposal-copy" type="button" title="Copy the field text">${icon("copy")}Copy</button>
+        </div>`
+        : `<div class="lf-proposal-statusline lf-proposal-${p.status}">${p.status === "accepted" ? "✓ Field set on the draft" : "✕ Rejected"}</div>`;
+    return `
+    <article class="lf-proposal lf-proposal-${p.status} lf-proposal-field" data-id="${escapeHtml(p.id)}">
+    <div class="lf-proposal-head">
+    <div class="lf-proposal-titles">
+    <div class="lf-proposal-title">${escapeHtml(meta.label)}</div>
+    <div class="lf-proposal-sub">Character card field${meta.hint ? ` · ${escapeHtml(meta.hint)}` : ""}</div>
+    </div>
+    <span class="lf-proposal-verdict ${v.cls}" title="${v.title}">${v.icon} ${v.label}</span>
+    </div>
+    <div class="lf-entry-box lf-field-box${long ? " lf-field-clip" : ""}">${escapeHtml(text)}</div>
+    ${long ? `<button class="lf-ghost-btn lf-field-more" type="button">Show all ${text.length.toLocaleString()} chars</button>` : ""}
+    <div class="lf-proposal-quote">
+    <span class="lf-proposal-quote-label">Evidence</span>
+    ${p.quote ? escapeHtml(p.quote) : "<i>(no quote provided — flagged by design)</i>"}
+    </div>
+    <div class="lf-entry-meta">
+    <span>${text.length.toLocaleString()} chars</span>
+    <span>~${Math.ceil(text.length / 4).toLocaleString()} tok</span>
+    </div>
+    ${footer}
+    </article>`;
+}
+
 function proposalCardHtml(p, verdict) {
+if (p.kind === "field") return fieldCardHtml(p, verdict);
     const v = VERDICTS[verdict];
     const isUpdate = p.action === "update";
     const footer = p.status === "pending"
@@ -280,7 +350,7 @@ function openMessageEditor(msgEl, m) {
     const save = () => {
         const text = String(editor.find(".lf-msg-editor-text").val()).trim();
         if (!text) {
-            toastr.warning("Message text is empty.", "Lorebook Forge");
+            toastr.warning("Message text is empty.", "Lore Foundry");
             return;
         }
         editWizardMessage(m.id, text);
@@ -313,10 +383,10 @@ function bindProposalActions() {
             const p = w.proposals.find(p => p.id === $(this).closest(".lf-proposal").data("id"));
             if (!p) return;
             try {
-                await navigator.clipboard.writeText(p.content);
-                toastr.success(`Copied "${p.title}"`, "Lorebook Forge");
+                await navigator.clipboard.writeText(p.kind === "field" ? String(p.value ?? "") : p.content);
+                toastr.success(`Copied "${p.kind === "field" ? (CARD_FIELD_BY_KEY[p.field]?.label || p.field) : p.title}"`, "Lore Foundry");
             } catch (err) {
-                toastr.error(`Copy failed: ${err.message}`, "Lorebook Forge");
+                toastr.error(`Copy failed: ${err.message}`, "Lore Foundry");
             }
         })
         .on("click.lfprop", ".lf-proposal-reject", function () {
@@ -330,24 +400,52 @@ function bindProposalActions() {
             const p = w.proposals.find(p => p.id === $(this).closest(".lf-proposal").data("id"));
             if (!p) return;
 
+            // Card field proposal → patch the local draft. The card itself is only written
+            // when the author hits Apply in the Card tab, so this stays reversible.
+            if (p.kind === "field") {
+                const meta = CARD_FIELD_BY_KEY[p.field];
+                const value = p.field === "tags" ? normalizeTags(p.value)
+                    : p.field === "alternate_greetings" ? (String(p.value ?? "").trim() ? [String(p.value).trim()] : [])
+                        : p.value;
+                patchCardDraft({ [p.field]: value });
+                refreshProposalCard(updateWizardProposal(p.id, "accepted"));
+                renderProposals();
+                renderCardPane();
+                toastr.success(`"${meta?.label || p.field}" set on the card draft.`, "Lore Foundry");
+                setStatus(`Card field accepted: ${meta?.label || p.field}`);
+                return;
+            }
+            
             // Update proposal → write into the target lorebook directly (Stage 16b)
             if (p.action === "update" && p.target) {
                 const target = w.lorebookTarget;
                 if (!target) {
-                    toastr.warning("No update target in this session. Import the lorebook (Lorebook Deck) or reject this card.", "Lorebook Forge");
+                    toastr.warning("No update target in this session. Import the lorebook (Lorebook Deck) or reject this card.", "Lore Foundry");
                     return;
                 }
                 if (!window.confirm(`Apply this update to the entry "${p.target}" in lorebook "${target}"?\nThis REPLACES that entry's content in place.`)) return;
                 const btn = $(this).prop("disabled", true).text("Applying…");
                 try {
                     const res = await applyUpdateToLorebook(target, p.target, { content: p.content, keys: p.keys });
-                    refreshProposalCard(updateWizardProposal(p.id, "accepted"));
+                    // The receipt travels with the written entry (see drafts.js recordReceipt).
+                    setProvenance(res.lorebook, res.uid, {
+                        title: res.title,
+                        keys: Array.isArray(p.keys) ? p.keys : [],
+                        origin: "chat",
+                        sourceTitle: "Wizard chat",
+                        sourceUrl: "",
+                        quote: p.quote || "",
+                        sessionId: w.id || "",
+                        committedAt: Date.now(),
+                    });
+                    document.getElementById("lf_studio_root")?.dispatchEvent(new CustomEvent("lf-receipts-changed"));
+refreshProposalCard(updateWizardProposal(p.id, "accepted"));
                     renderProposals();
-                    toastr.success(`"${p.target}" updated in "${res.lorebook}" — verify in the World Info editor.`, "Lorebook Forge");
+                    toastr.success(`"${p.target}" updated in "${res.lorebook}" — verify in the World Info editor.`, "Lore Foundry");
                     setStatus(`Update applied: "${p.target}" → ${res.lorebook}`);
                 } catch (err) {
                     console.error(`[${extensionName}] Update apply failed:`, err);
-                    toastr.error(`Update failed: ${err.message}`, "Lorebook Forge");
+                    toastr.error(`Update failed: ${err.message}`, "Lore Foundry");
                     btn.prop("disabled", false).html(`${icon("reset")}Apply update`);
                 }
                 return;
@@ -368,7 +466,7 @@ function bindProposalActions() {
             refreshProposalCard(updateWizardProposal(p.id, "accepted"));
             renderProposals();
             renderDraftsList();
-            toastr.success(`"${p.title}" added to Entries.`, "Lorebook Forge");
+            toastr.success(`"${p.title}" added to Entries.`, "Lore Foundry");
         });
 }
 
@@ -469,6 +567,7 @@ async function onSend() {
             history,
             message: text,
             contextTokens: chatContextTokens(),
+            cardBrief: getMode() === MODE_CHARACTER ? cardBrief() : "",
         });
         pushWizardMessage("assistant", reply);
         renderChat();
@@ -479,7 +578,7 @@ async function onSend() {
             : "Wizard replied");
     } catch (err) {
         console.error(`[${extensionName}] Wizard chat failed:`, err);
-        toastr.error(`Wizard chat failed: ${err.message}`, "Lorebook Forge");
+        toastr.error(`Wizard chat failed: ${err.message}`, "Lore Foundry");
         setStatus(`Wizard chat failed: ${err.message}`);
         input.val(text);
     } finally {
@@ -496,26 +595,45 @@ async function onExtract() {
     const btn = $("#lf_wizard_extract");
     const w = getWizardSession();
     if (!w.messages.length) {
-        toastr.warning("Discuss an entry with the wizard first", "Lorebook Forge");
+        toastr.warning("Discuss an entry with the wizard first", "Lore Foundry");
         return;
     }
     const focus = String(input.val()).trim();
     input.val("");
     btn.prop("disabled", true).text("…");
-    setStatus(`Proposing entries from the chat${focus ? ` — focus: "${focus}"` : ""}…`);
+    setStatus(`Proposing ${getMode() === MODE_CHARACTER ? "card fields" : "entries"} from the chat${focus ? ` — focus: "${focus}"` : ""}…`);
 
     try {
-        const { items, omitted } = await wizardExtract({
-            canonRules: w.canonRules,
-            history: w.messages,
-            sources: activeSources(),
-            focus,
-            lorebookTarget: w.lorebookTarget,
-            contextTokens: chatContextTokens(),
-        });
+        const isCard = getMode() === MODE_CHARACTER;
+        let items = [];
+        let omitted = [];
+        if (isCard) {
+            // Card mode extracts FIELDS, not entries: one agreed field per proposal,
+            // filtered to the keys the card actually has.
+            const res = await cardExtract({
+                canonRules: w.canonRules,
+                history: w.messages,
+                focus,
+                card: getCardDraft(),
+                allowedFields: CARD_FIELDS.map(f => f.key),
+                contextTokens: chatContextTokens(),
+            });
+            items = res.items;
+        } else {
+            const res = await wizardExtract({
+                canonRules: w.canonRules,
+                history: w.messages,
+                sources: activeSources(),
+                focus,
+                lorebookTarget: w.lorebookTarget,
+                contextTokens: chatContextTokens(),
+            });
+            items = res.items;
+            omitted = res.omitted;
+        }
         if (!items.length) {
-            toastr.info("No agreed entries found yet", "Lorebook Forge");
-            setStatus("No agreed entries found yet");
+            toastr.info(isCard ? "No agreed card fields found yet" : "No agreed entries found yet", "Lore Foundry");
+            setStatus(isCard ? "No agreed card fields found yet" : "No agreed entries found yet");
             if (focus) input.val(focus);
             return;
         }
@@ -529,13 +647,13 @@ async function onExtract() {
             // Everything was already proposed or accepted: leave no trace in the chat.
             deleteWizardMessage(msg.id);
             if (focusMsg) deleteWizardMessage(focusMsg.id);
-            toastr.info("Those entries are already proposed or accepted", "Lorebook Forge");
+            toastr.info(isCard ? "Those fields are already proposed or accepted" : "Those entries are already proposed or accepted", "Lore Foundry");
             setStatus("Nothing new to propose");
             if (focus) input.val(focus);
             return;
         }
         editWizardMessage(msg.id,
-            `⚡ Proposed ${proposals.length} entr${proposals.length === 1 ? "y" : "ies"}${focus ? ` — focus: "${focus}"` : ""}. Review the carousel below — add what you like, reject the rest.`);
+            `⚡ Proposed ${proposals.length} ${isCard ? `card field${proposals.length === 1 ? "" : "s"}` : `entr${proposals.length === 1 ? "y" : "ies"}`}${focus ? ` — focus: "${focus}"` : ""}. Review the carousel below — take what you like, reject the rest.`);
 
         const texts = evidenceTexts();
         const counts = { verified: 0, fuzzy: 0, missing: 0 };
@@ -545,11 +663,11 @@ async function onExtract() {
             + (omitted.length ? ` · ${omitted.length} source${omitted.length === 1 ? "" : "s"} omitted (cap)` : ""));
     } catch (err) {
         console.error(`[${extensionName}] Proposal failed:`, err);
-        toastr.error(`Proposal failed: ${err.message}`, "Lorebook Forge");
+        toastr.error(`Proposal failed: ${err.message}`, "Lore Foundry");
         setStatus(`Proposal failed: ${err.message}`);
         if (focus) input.val(focus);
     } finally {
-        btn.prop("disabled", false).html(EXTRACT_LABEL);
+        btn.prop("disabled", false).html(extractLabel());
     }
 }
 
@@ -560,8 +678,7 @@ function renderHeaderMeta() {
     const actives = activeSources();
     const totalChars = actives.reduce((n, s) => n + s.text.length, 0);
     $("#lf_wizard_meta").text(`${actives.length} active source${actives.length === 1 ? "" : "s"} · ${(totalChars / 1024).toFixed(1)} KB`);
-    $("#lf_book_pill_name").text(w.lorebookTarget || "none");
-    $("#lf_book_pill").toggleClass("is-set", !!w.lorebookTarget);
+    document.getElementById("lf_studio_root")?.dispatchEvent(new CustomEvent("lf-pill-refresh"));
 
     // v1 header context chip: token estimate of the staged active sources.
     // Its tooltip adds the chat part: what the next reply will actually carry.
@@ -608,12 +725,12 @@ export function renderWizard() {
         <div class="lf-wizard-header">
             <span class="lf-tile">${icon("sparkles")}</span>
             <div class="lf-wizard-heading">
-                <div class="lf-wizard-name">Lorebook Wizard
+                <div class="lf-wizard-name">${getMode() === MODE_CHARACTER ? "Card Wizard" : "Lorebook Wizard"}
                     <span id="lf_wizard_model" class="lf-chip lf-chip-good" title="The connection currently powering the Wizard"></span>
                     <span id="lf_wizard_meta" class="lf-chip lf-chip-good" title="Click to manage sources"></span>
                     <span id="lf_omit_chip" class="lf-chip lf-chip-warn lf-hidden" title=""></span>
                 </div>
-                <div class="lf-wizard-sub">Grounded WorldInfo extraction — every proposal is something you agreed to in the chat.</div>
+                <div class="lf-wizard-sub">${getMode() === MODE_CHARACTER ? "Grounded card authoring — every proposal is a field you agreed to in the chat." : "Grounded WorldInfo extraction — every proposal is something you agreed to in the chat."}</div>
             </div>
             <button class="lf-ghost-btn lf-wizard-deck" type="button" title="Accepted entries for this session">${icon("layers")}Entries</button>
             <button class="lf-ghost-btn lf-wizard-clear" type="button" title="Delete the conversation AND proposals">${icon("reset")}Clear session</button>
@@ -632,14 +749,14 @@ Click = switch · double-click = rename · right-click = delete">${escapeHtml(se
         <div class="lf-composer">
             <div class="lf-quick">
                 <span class="lf-quick-label">Quick forge</span>
-                ${QUICK_FORGE.map((q, i) => `<button class="lf-quick-chip" type="button" data-i="${i}" title="${escapeHtml(q.prompt)}">${icon(q.icon, "lf-ic-sm")}${q.label}</button>`).join("")}
+                ${quickForge().map((q, i) => `<button class="lf-quick-chip" type="button" data-i="${i}" title="${escapeHtml(q.prompt)}">${icon(q.icon, "lf-ic-sm")}${q.label}</button>`).join("")}
             </div>
             <div class="lf-composer-box">
                 <textarea id="lf_wizard_input" rows="2"
-                          placeholder="Talk to the wizard… or name an entry to focus on, then hit Propose from chat"></textarea>
+                          placeholder="${getMode() === MODE_CHARACTER ? "Talk through the character… then hit Propose from chat to turn the agreed wording into card fields" : "Talk to the wizard… or name an entry to focus on, then hit Propose from chat"}"></textarea>
                 <div class="lf-composer-foot">
                     <span class="lf-kbd-hints"><kbd>Enter</kbd> send <kbd>Shift+Enter</kbd> newline</span>
-                    <button id="lf_wizard_extract" class="menu_button lf-btn-soft lf-wizard-extract" type="button" title="Propose entries from what you agreed to in the chat, with evidence quotes">${EXTRACT_LABEL}</button>
+                    <button id="lf_wizard_extract" class="menu_button lf-btn-soft lf-wizard-extract" type="button" title="Propose from what you agreed to in the chat, with evidence quotes">${extractLabel()}</button>
                     <button id="lf_wizard_send" class="menu_button lf-btn-primary lf-wizard-send" type="button">${SEND_LABEL}</button>
                 </div>
             </div>
@@ -702,7 +819,7 @@ Click = switch · double-click = rename · right-click = delete">${escapeHtml(se
     });
     root.find(".lf-quick-chip").on("click", function () {
         if ($("#lf_wizard_send").prop("disabled")) return; // a reply is in flight
-        $("#lf_wizard_input").val(QUICK_FORGE[Number($(this).data("i"))].prompt);
+        $("#lf_wizard_input").val(quickForge()[Number($(this).data("i"))].prompt);
         onSend();
     });
 

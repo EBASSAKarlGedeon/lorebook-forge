@@ -1,13 +1,37 @@
-# Lorebook Forge
+# Lore Foundry
 
-A SillyTavern extension studio for building World Info (lorebook) entries from
-web research, updating existing lorebooks, and reviewing every proposed entry
-against the source it came from.
+A SillyTavern extension studio for **authoring** character cards and World Info
+(lorebook) entries, and for **maintaining** them later — grounded in sources you
+can check, and reviewed before anything is written.
+
+> Renamed from *Lorebook Forge* in v0.3.0. The extension id, folder, settings
+> namespace and data keys are unchanged (`lorebook-forge`), so existing
+> installations keep working with no migration.
+
+## Two authoring modes
+
+The Studio serves two different jobs, and the header switch says which one a
+project is doing:
+
+- **Lorebook** — build or extend a book: research → chat → entries → commit.
+- **Character** — author a full character card (18 fields: description,
+personality, scenario, greetings, example dialogue, system prompt, depth
+prompt, tags, …), and edit it again months later without losing the rest of the
+card.
+
+The **target pill** next to the switch names what the project writes to: a
+lorebook, or a card (with its portrait as a thumbnail). Clicking it opens a
+picker with your cards and books, *Pick a card PNG…*, *New empty card* and
+*Clear target*.
+
+A book can also live **inside** a card (`character_book`). Adding that is an
+explicit step — the Card tab has an *Embed book into card* bar — so you always
+know whether you are editing the standalone book or the copy inside the card.
 
 ## What it does
 
-Lorebook Forge turns web pages and pasted text into World Info entries through a
-grounded, review-first workflow:
+Lore Foundry turns web pages and pasted text — or just a conversation — into
+character cards and World Info entries through a grounded, review-first workflow:
 
 1. **Research** — search the web (SearXNG) or open a URL, read pages in an
    editable reader overlay, follow wiki links, and enumerate MediaWiki
@@ -66,7 +90,7 @@ whenever they conflict.
 
 ## Importing a lorebook
 
-Import a whole World Info book from the Sources rail. Forge does not dump every
+Import a whole World Info book from the Sources rail. Lore Foundry does not dump every
 entry into the prompt: on import it builds a compact index of titles and keys,
 and appends full content only for the entries you choose.
 
@@ -96,6 +120,17 @@ large index can push other sources out — hide entries you do not need. Only
 **Full** entries can be targeted by an update proposal; the Wizard is told never
 to rewrite an indexed entry from its title alone.
 
+## Writing cards safely
+
+- Edits go through `POST /api/characters/merge-attributes` with only the changed
+fields, then the card is re-read and compared — never `POST /api/characters/edit`,
+which rebuilds the card from flat fields and blanks whatever the payload omits.
+- New cards are created, given their portrait (`edit-avatar`), then given the
+embedded book, then verified — in that order.
+- *Undo* keeps the last applied snapshot per card.
+- Uploading a card PNG imports it as a new character (`/api/characters/import`,
+`preserved_name`), so the original file is never edited in place.
+
 ## LLM usage
 
 All generation goes through the active SillyTavern connection profile using
@@ -106,8 +141,13 @@ being dropped silently.
 
 ## Storage
 
-Everything is stored in `extension_settings` under the extension's namespace and
-survives a page refresh.
+Sources, sessions, entries, receipts and settings are stored in
+`extension_settings` under the extension's namespace and survive a page refresh
+(and sync, where enabled).
+
+Card drafts are **device-local** (`localStorage`, key
+`lorebook-forge:card-drafts:v1`, capped at 2 MB, oldest evicted first) because
+they can hold a portrait; the card itself stays the source of truth.
 
 ## Development notes
 
