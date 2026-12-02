@@ -262,7 +262,7 @@ function renderGrounding(counts, total) {
         </div>`);
 }
 
-function renderProposals() {
+export function renderProposals() {
     const w = getWizardSession();
     const grid = $("#lf_proposals");
     if (!grid.length) return;
@@ -823,7 +823,15 @@ Click = switch · double-click = rename · right-click = delete">${escapeHtml(se
         onSend();
     });
 
-    root.find(".lf-wizard-clear").on("click", function () {
+    // Proposals can also be added from outside this module (Card pane chips, a
+// future import path). One listener keeps the Proposals pane honest; the
+// handler never dispatches this event, so it cannot feed itself.
+document.getElementById("lf_studio_root")?.addEventListener("lf-proposals-changed", () => {
+    if (document.getElementById("lf_proposals_pane")?.classList.contains("lf-hidden")) return;
+    renderProposals();
+});
+
+root.find(".lf-wizard-clear").on("click", function () {
         const w = getWizardSession();
         if (!w.messages.length && !w.proposals.length) return;
         if (!window.confirm("Delete the wizard conversation AND all pending proposals? Sources and canon rules stay. Accepted entries are already saved.")) return;

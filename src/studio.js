@@ -125,7 +125,7 @@ if (!e.target.closest?.(".lf-target-picker")) togglePillMenu(false);
 // ---- Center workspace tabs: radio behavior — exactly one pane visible ----
 const CENTER_TABS = {
 wizard: { pane: "#lf_wizard", tab: "#lf_tab_wizard" },
-proposals: { pane: "#lf_proposals_pane", tab: "#lf_tab_proposals" },
+proposals: { pane: "#lf_proposals_pane", tab: "#lf_tab_proposals", onShow: () => renderProposals() },
 card: { pane: "#lf_card_pane", tab: "#lf_tab_card", onShow: () => renderCardPane() },
 reader: { pane: "#lf_reader_pane", tab: "#lf_tab_reader" },
 // Fresh render every activation — the page cache may have grown since
