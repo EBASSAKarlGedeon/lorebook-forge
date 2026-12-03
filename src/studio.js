@@ -313,7 +313,7 @@ function buildStudio() {
 <div class="lf-pane-header">
     <span class="lf-tile">${icon("user")}</span>
     <span class="lf-pane-title">Card</span>
-    <span class="lf-pane-hint">The working copy being authored. Edits stay in the project until you apply them — the card is written field by field, then re-read to verify.</span>
+                    <span class="lf-pane-hint" title="Edits stay in the project until you apply them: the card is written field by field, then re-read to verify.">Draft a card field by field. Nothing is written until you apply.</span>
 </div>
 <div id="lf_card_body" class="lf-card-body"></div>
 </section>
@@ -467,14 +467,14 @@ export function renderTargetPill() {
     pill.classList.toggle("is-card", isChar);
     if (isChar) {
         const has = !!(card.avatar || card.name);
-        nameEl.textContent = card.name || card.avatar || "none";
+        nameEl.textContent = card.name || card.avatar || "No card";
         pill.classList.toggle("is-set", has);
         thumb.hidden = !card.avatar;
         pillIcon.hidden = !!card.avatar;
         if (card.avatar) thumb.src = characterImageUrl(card.avatar);
         kbEl.textContent = "";
     } else {
-        nameEl.textContent = book || "none";
+        nameEl.textContent = book || "No lorebook";
         pill.classList.toggle("is-set", !!book);
         thumb.hidden = true;
         pillIcon.hidden = false;

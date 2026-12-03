@@ -70,3 +70,54 @@ in synced `extension_settings`.
 
 **Rule** — say so in the UI; the card file is the source of truth, the draft is
 a work area. Never claim a draft is backed up.
+
+## Card sheet: a sticky footer inside the scroll container eats the fields
+
+**Symptom** — with the sheet scrolled, the *Create card* bar floated over the
+`Tags` field and its hint text showed through the inputs (worse on a 1.25×
+display, where the translucent bar read as double-printed text).
+
+**Cause** — `.lf-card-footer` was `position: sticky; bottom: 0` and a child of
+`.lf-card-body` (the element that scrolls). A sticky footer inside the scroller
+always overlays the last rows; measured at an 800 px CSS viewport the scroll box
+was ~53 px shorter than its padding box, so `footer.top (689) < tags.top (731)`.
+
+**Rule** — a pinned action bar is a *sibling* of the scroll box, never a child:
+pane = column of [header, body(flex:1, overflow:auto), footer(flex-shrink:0)].
+Column heights that depend on the chrome above (the field index) must be fitted
+in JS after render — a viewport `calc()` drifts as the validation list grows.
+
+**Check** — in the card pane at 640 px height with the sheet scrolled to the
+bottom, `lastField.bottom <= footer.top` and `body.bottom === footer.top`.
+
+## Header popovers anchored to the pill get clipped at the pane edge
+
+**Symptom** — the target picker opened *under* the center pane, covering the
+sheet, and its list was cut off by the pane's `overflow: hidden`.
+
+**Cause** — the menu was absolutely positioned inside the header pill, i.e. in a
+clipping ancestor.
+
+**Rule** — portalled menus (`#lf_portal` / body-level) positioned from
+`getBoundingClientRect()`, clamped to the viewport on both axes, and re-anchored
+on `resize`/`scroll` (close when the trigger scrolls out).
+
+**Check** — open the pill menu at a 1280×640 viewport: `menu.top >= 0`,
+`menu.bottom <= innerHeight`, and no element under it receives stray glyphs.
+
+## Badge with `white-space: nowrap` on an inline `span` bleeds across grid columns
+
+**Symptom** — a long proposal target name spilled out of its card and printed
+under the neighbouring card's text.
+
+**Cause** — `.lf-proposal-updbadge` had `max-width:100%; overflow:hidden;
+text-overflow:ellipsis` but computed `display: inline`, where none of those
+apply; the nowrap label forced a 453 px line into a 284 px column (grid items
+overflow into the gutter, they do not clip).
+
+**Rule** — truncation requires a block-ish box: `display: inline-block` (or
+`block`) before `max-width`/`text-overflow`; grid children also need
+`min-width: 0` so they can shrink below their content.
+
+**Check** — `[...pane.querySelectorAll('*')].filter(e => e.scrollWidth >
+e.clientWidth + 2 && getComputedStyle(e).overflowX === 'visible')` is empty.

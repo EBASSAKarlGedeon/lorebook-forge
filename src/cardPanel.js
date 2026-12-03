@@ -128,14 +128,16 @@ export async function renderCardPane() {
         + fieldIndex(draft)
         + '<div class="lf-card-editor">' + CARD_FIELDS.map(f => editorBlock(f, draft)).join("") + "</div>"
         + "</div>"
-        + '<div class="lf-card-footer">'
-        + '<button id="lf_card_apply" class="menu_button lf-btn-primary" type="button">' + icon(target.avatar ? "check" : "plus") + (target.avatar ? "Apply to card" : "Create card") + "</button>"
-        + '<span class="lf-card-footer-hint">Writes through <code>/api/characters/' + (target.avatar ? "merge-attributes" : "create") + "</code>, then re-reads the card to verify. A snapshot is kept for undo.</span>"
-        + "</div>"
         + (rolled === "failed" ? '<div class="lf-card-warn">Could not read the card — the sheet starts empty. Check the console.</div>' : "")
     );
 
     applyPortraitLabel();
+
+// The action bar lives in the pane, below the scrolling body: pinned at the
+// bottom of the column instead of floating over the fields it would cover.
+pane().querySelectorAll(":scope > .lf-card-footer").forEach(node => node.remove());
+$(footerBarHtml(w, target, issues)).appendTo(pane());
+    fitIndexHeight();
 }
 
 function targetBlock(target, draft) {
@@ -169,15 +171,19 @@ function embedBar(w, target) {
         + '<select id="lf_card_embed_book" class="text_pole lf-select lf-select-sm"' + (book ? "" : " disabled") + ">"
         + (book ? '<option value="' + escapeHtml(book) + '" selected>' + escapeHtml(book) + "</option>" : '<option value="">no lorebook target</option>')
         + "</select>"
-        + '<span class="lf-card-hint">Embedding writes <code>data.character_book</code>; the standalone lorebook stays the source of truth.</span>'
+        + '<span class="lf-card-hint" title="Embedding writes data.character_book into the card; the standalone lorebook stays the source of truth.">Writes <code>data.character_book</code>; the lorebook stays canonical.</span>'
         + "</div>";
 }
 
 function validationStrip(issues) {
     if (!issues.length) return '<div class="lf-card-valid ok">' + icon("checkCircle", "lf-ic-sm") + "Card passes validation.</div>";
-    return '<div class="lf-card-valid">'
-        + issues.map(i => '<span class="lf-card-issue ' + i.level + '">' + (i.level === "error" ? icon("alert", "lf-ic-sm") : icon("checkCircle", "lf-ic-sm")) + escapeHtml(i.message) + "</span>").join("")
-        + "</div>";
+    // One line per issue: a run-on sentence of four warnings is unreadable.
+    const shown = issues.slice(0, 2);
+    const more = issues.length - shown.length;
+    return '<ul class="lf-card-valid" role="list">'
+        + shown.map(i => '<li class="lf-card-issue ' + i.level + '">' + (i.level === "error" ? icon("alert", "lf-ic-sm") : icon("checkCircle", "lf-ic-sm")) + '<span>' + escapeHtml(i.message) + "</span></li>").join("")
+        + (more > 0 ? '<li class="lf-card-issue more"><span>+' + more + " more to fix</span></li>" : "")
+        + "</ul>";
 }
 
 function fieldIndex(draft) {
@@ -190,17 +196,45 @@ function fieldIndex(draft) {
                 const proposed = cardFieldProposals(f.key).length > 0;
                 const value = draft[f.key];
                 const tokens = estimateTokens(Array.isArray(value) ? value.join("\n") : value);
-                return '<button class="lf-card-index-row' + (changed ? " changed" : "") + (proposed ? " proposed" : "") + '" type="button" data-field="' + escapeHtml(f.key) + '">'
-                    + '<span class="lf-idx-dot"></span>'
-                    + '<span class="lf-idx-label">' + escapeHtml(f.label) + "</span>"
-                    + (proposed ? '<span class="lf-idx-prop" title="Wizard suggestion waiting">' + icon("sparkles", "lf-ic-sm") + "</span>" : "")
-                    + '<span class="lf-idx-tok lf-mono">' + tokens + "</span>"
-                    + "</button>";
+return '<button class="lf-card-index-row' + (changed ? " changed" : "") + (proposed ? " proposed" : "") + '" type="button" data-field="' + escapeHtml(f.key) + '" title="' + escapeHtml(f.label + " — " + tokens + " tokens") + (changed ? " · changed" : "") + (proposed ? " · wizard suggestion waiting" : "") + '">'
++ '<span class="lf-idx-check" aria-hidden="true">' + (changed || proposed ? icon(proposed ? "sparkles" : "check", "lf-ic-sm") : "") + "</span>"
++ '<span class="lf-idx-label">' + escapeHtml(f.label) + "</span>"
++ '<span class="lf-idx-tok lf-mono">' + (tokens || "") + "</span>"
++ "</button>";
             }).join("")
             + "</div>";
     }).join("");
     return '<aside class="lf-card-index">' + rows + "</aside>";
 }
+// The index is a sticky column inside the scrolling body. Its height cannot be a
+// viewport calc: the chrome above it (toolbar, embed bar, validation list) grows
+// and shrinks per mode, and an over-tall index gets clipped by the body.
+function fitIndexHeight() {
+    const bodyEl = document.getElementById("lf_card_body");
+    const mainEl = bodyEl?.querySelector(".lf-card-main");
+    const indexEl = mainEl?.querySelector(".lf-card-index");
+    if (!bodyEl || !mainEl || !indexEl) return;
+    let used = 0;
+    for (const child of bodyEl.children) {
+        if (child === mainEl) break;
+        used += child.getBoundingClientRect().height + 8;
+    }
+    indexEl.style.maxHeight = Math.max(160, bodyEl.clientHeight - used - 8) + "px";
+}
+
+function footerBarHtml(w, target, issues) {
+  const hint = issues.length
+    ? issues.length + (issues.length === 1 ? " thing" : " things") + " to fix first"
+    : (target.avatar ? "Unsaved changes stay in this device's draft" : "Nothing is written until you create the card");
+  const title = target.avatar
+    ? "Writes the changed fields through /api/characters/merge-attributes, then re-reads the card to verify. A snapshot is kept for undo."
+    : "Creates the card through /api/characters/create, then re-reads it to verify.";
+  return '<div class="lf-card-footer">'
+    + '<button id="lf_card_apply" class="menu_button lf-btn-primary" type="button" title="' + title + '">' + icon(target.avatar ? "check" : "plus") + (target.avatar ? "Apply to card" : "Create card") + "</button>"
+    + '<span class="lf-card-footer-hint">' + hint + "</span>"
+    + "</div>";
+}
+
 
 function editorBlock(f, draft) {
     const value = draft[f.key];
@@ -384,8 +418,13 @@ function onFieldInput(el) {
     const row = document.querySelector('.lf-card-index-row[data-field="' + CSS.escape(key) + '"]');
     if (row) {
         row.classList.toggle("changed", changed);
+        const tokens = estimateTokens(Array.isArray(value) ? value.join("\n") : value);
         const tok = row.querySelector(".lf-idx-tok");
-        if (tok) tok.textContent = String(estimateTokens(Array.isArray(value) ? value.join("\n") : value));
+        if (tok) tok.textContent = tokens || "";
+        const check = row.querySelector(".lf-idx-check");
+        const proposed = row.classList.contains("proposed");
+        // A wizard suggestion outranks the edited tick — it is the thing waiting on you.
+        if (check) check.innerHTML = changed || proposed ? icon(proposed ? "sparkles" : "check", "lf-ic-sm") : "";
     }
     const metric = document.querySelector(".lf-card-metric");
     if (metric) metric.innerHTML = icon("database", "lf-ic-sm") + "~" + cardTokenCost(getCardDraft()).total.toLocaleString() + " tok";
@@ -416,6 +455,11 @@ function emit(name) {
 
 export function initCardPane() {
     bindEvents();
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(fitIndexHeight, 120);
+    });
 }
 
 function bindEvents() {

@@ -116,6 +116,7 @@
     flex-direction: column;
     gap: 8px;
     max-height: 300px;
+    padding: 2px 8px 8px;
     overflow-y: auto;
 }
 
@@ -256,7 +257,7 @@
     --lfs-card: #181a2a;
     --lfs-text: #e2e8f0;
     --lfs-text-dim: #9aa3c2;      /* card body text (v1 gray-300/400 zone) */
-    --lfs-text-faint: #565f89;    /* v2 text-muted — meta, kbd, timestamps */
+    --lfs-text-faint: #7c86b8;    /* v2 text-muted — meta, kbd, timestamps */
     --lfs-border: rgba(35, 38, 59, 0.75);
     --lfs-border-strong: #23263b;
     --lfs-accent: #e0af68;        /* v2 accent-gold — primary (Send, Stage) */
@@ -300,7 +301,7 @@
     --lfs-card: #181a2a;
     --lfs-text: #e2e8f0;
     --lfs-text-dim: #9aa3c2;
-    --lfs-text-faint: #565f89;
+    --lfs-text-faint: #7c86b8;
     --lfs-border: rgba(35, 38, 59, 0.75);
     --lfs-border-strong: #23263b;
     --lfs-accent: #e0af68;
@@ -390,7 +391,7 @@
     --lfs-card: #221b3d;
     --lfs-text: #f3e8ff;
     --lfs-text-dim: #b7abd9;
-    --lfs-text-faint: #7e69ab;
+    --lfs-text-faint: #9078c0;
     --lfs-border: rgba(62, 49, 110, 0.75);
     --lfs-border-strong: #3e316e;
     --lfs-accent: #facc15;
@@ -450,7 +451,7 @@
     --lfs-card: #232730;
     --lfs-text: #ece7dd;
     --lfs-text-dim: #a09b8e;
-    --lfs-text-faint: #7d786c;
+    --lfs-text-faint: #98917f;
     --lfs-border: rgba(236, 231, 221, 0.09);
     --lfs-border-strong: rgba(236, 231, 221, 0.18);
     --lfs-accent: #e08e3c;
@@ -1831,6 +1832,7 @@
 }
 
 #lf_studio_root .lf-proposal {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1868,7 +1870,8 @@
 #lf_studio_root .lf-proposal-sub {
     font-size: 0.7rem;
     color: var(--lfs-text-dim);
-    margin-top: 2px;
+margin-top: 2px;
+    overflow-wrap: anywhere;
 }
 
 #lf_studio_root .lf-proposal .lf-keys { margin-top: 0; }
@@ -1971,6 +1974,7 @@
 }
 
 #lf_studio_root .lf-proposal-updbadge {
+    display: inline-block;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3571,17 +3575,43 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px 14px 28px;
+padding: 12px 16px 8px;
+scroll-padding-bottom: 16px;
 }
 #lf_studio_root .lf-card-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--lfs-border);
-    margin-bottom: 12px;
+display: flex;
+align-items: center;
+gap: 12px;
+flex-wrap: wrap;
+padding-bottom: 10px;
+border-bottom: 1px solid var(--lfs-border);
+margin-bottom: 10px;
 }
+#lf_studio_root .lf-card-subtoolbar {
+position: sticky;
+top: -12px;
+z-index: 3;
+display: flex;
+align-items: center;
+gap: 10px;
+flex-wrap: wrap;
+padding: 6px 0;
+margin-bottom: 8px;
+background: var(--lfs-bg);
+border-bottom: 1px solid color-mix(in srgb, var(--lfs-border) 60%, transparent);
+}
+#lf_studio_root .lf-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+#lf_studio_root .lf-card-grow { flex: 1 1 auto; min-width: 8px; }
+#lf_studio_root .lf-card-toggle {
+display: inline-flex;
+align-items: center;
+gap: 6px;
+font-size: 0.78rem;
+color: var(--lfs-text-dim);
+cursor: pointer;
+white-space: nowrap;
+}
+#lf_studio_root .lf-card-toggle > input { margin: 0; }
 #lf_studio_root .lf-card-target { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 #lf_studio_root .lf-card-thumb {
     width: 44px;
@@ -3600,7 +3630,7 @@
 #lf_studio_root .lf-card-portrait { cursor: pointer; font-size: 0.78rem; color: var(--lfs-text-dim); }
 #lf_studio_root .lf-card-main {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: 200px minmax(0, 1fr);
     gap: 14px;
     align-items: start;
 }
@@ -3608,11 +3638,26 @@
     #lf_studio_root .lf-card-main { grid-template-columns: minmax(0, 1fr); }
 }
 #lf_studio_root .lf-card-index {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+position: sticky;
+top: 0;
+display: flex;
+flex-direction: column;
+gap: 1px;
+max-height: calc(100vh - 330px);
+min-height: 160px;
+overflow-y: auto;
+overscroll-behavior: contain;
+padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--lfs-border-strong) 70%, transparent) transparent;
+}
+#lf_studio_root .lf-card-index::-webkit-scrollbar { width: 6px; }
+#lf_studio_root .lf-card-index::-webkit-scrollbar-track { background: transparent; }
+#lf_studio_root .lf-card-index::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--lfs-border-strong) 70%, transparent); border-radius: 3px; }
+
+/* Stacked layout: the index scrolls with the sheet instead of pinning over it. */
+@media (max-width: 900px) {
+    #lf_studio_root .lf-card-index { position: static; max-height: 200px; }
 }
 #lf_studio_root .lf-index-group-label {
     margin-top: 8px;
@@ -3622,28 +3667,37 @@
     color: var(--lfs-text-faint);
 }
 #lf_studio_root .lf-card-index-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 6px;
-    border-radius: var(--lfs-radius);
-    font-size: 0.8rem;
-    color: var(--lfs-text-dim);
-    cursor: pointer;
+display: flex;
+align-items: center;
+gap: 6px;
+width: 100%;
+padding: 3px 6px;
+border: 0;
+border-radius: calc(var(--lfs-radius) - 2px);
+background: transparent;
+font: inherit;
+font-size: 0.78rem;
+line-height: 1.35;
+text-align: left;
+color: var(--lfs-text-dim);
+cursor: pointer;
 }
 #lf_studio_root .lf-card-index-row:hover { background: var(--lfs-surface-2); color: var(--lfs-text); }
 #lf_studio_root .lf-idx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#lf_studio_root .lf-idx-tok { font-family: var(--lfs-font-mono); font-size: 0.7rem; color: var(--lfs-text-faint); }
-#lf_studio_root .lf-idx-dot {
-    width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
-    background: color-mix(in srgb, var(--lfs-accent3) 80%, transparent);
-    opacity: 0;
+#lf_studio_root .lf-idx-tok { font-family: var(--lfs-font-mono); font-size: 0.72rem; color: var(--lfs-text-faint); }
+#lf_studio_root .lf-idx-check {
+width: 12px;
+height: 12px;
+flex-shrink: 0;
+display: inline-flex;
+align-items: center;
+justify-content: center;
+line-height: 0;
 }
-#lf_studio_root .lf-card-index-row.changed .lf-idx-dot { opacity: 1; }
-#lf_studio_root .lf-idx-prop {
-    width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
-    background: color-mix(in srgb, var(--lfs-warn) 85%, transparent);
-}
+#lf_studio_root .lf-card-index-row.changed .lf-idx-check { color: var(--lfs-accent3); }
+#lf_studio_root .lf-card-index-row.proposed .lf-idx-check { color: var(--lfs-warn); }
+#lf_studio_root .lf-card-index-row.changed { color: var(--lfs-text); }
+#lf_studio_root .lf-card-index-row.proposed .lf-idx-label { color: var(--lfs-warn); font-weight: 600; }
 
 #lf_studio_root .lf-card-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 #lf_studio_root .lf-card-field {
@@ -3688,27 +3742,32 @@
 }
 #lf_studio_root .lf-prop-value { font-size: 0.82rem; white-space: pre-wrap; max-height: 140px; overflow: auto; }
 #lf_studio_root .lf-card-embedbar {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 10px;
+    display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
+    padding: 6px 10px;
     border: 1px dashed var(--lfs-border-strong);
     border-radius: var(--lfs-radius);
 }
-#lf_studio_root .lf-card-valid, #lf_studio_root .lf-card-issue { font-size: 0.78rem; }
-#lf_studio_root .lf-card-issue { color: color-mix(in srgb, var(--lfs-warn) 85%, var(--lfs-text)); }
+#lf_studio_root .lf-card-embedbar .lf-card-hint { flex: 1 1 160px; min-width: 0; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lf_studio_root .lf-card-embedbar .lf-select { width: auto; flex: 1 1 200px; min-width: 140px; max-width: 340px; }
+#lf_studio_root .lf-card-valid { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; }
+#lf_studio_root .lf-card-valid.ok { flex-direction: row; align-items: center; gap: 6px; color: var(--lfs-text-dim); }
+#lf_studio_root .lf-card-issue { display: flex; align-items: flex-start; gap: 6px; line-height: 1.4; color: color-mix(in srgb, var(--lfs-warn) 85%, var(--lfs-text)); }
+#lf_studio_root .lf-card-issue > svg { flex-shrink: 0; margin-top: 1px; }
+#lf_studio_root .lf-card-issue.more { color: var(--lfs-text-faint); padding-left: 18px; }
 #lf_studio_root .lf-card-diff { border: 1px solid var(--lfs-border); border-radius: var(--lfs-radius); }
 #lf_studio_root .lf-card-diff-head { padding: 6px 10px; font-size: 0.78rem; font-weight: 600; border-bottom: 1px solid var(--lfs-border); }
 #lf_studio_root .lf-card-diff-body { padding: 8px 10px; font-family: var(--lfs-font-mono); font-size: 0.76rem; max-height: 320px; overflow: auto; }
 #lf_studio_root .lf-card-footer {
-    position: sticky;
-    bottom: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 0 4px;
-    background: var(--lfs-bg);
-    border-top: 1px solid var(--lfs-border);
+flex-shrink: 0;
+display: flex;
+align-items: center;
+gap: 10px;
+padding: 8px 16px 10px;
+background: color-mix(in srgb, var(--lfs-bg) 92%, var(--lfs-bg-deep));
+border-top: 1px solid var(--lfs-border);
 }
-#lf_studio_root .lf-card-footer-hint { flex: 1; min-width: 0; color: var(--lfs-text-faint); font-size: 0.74rem; }
+#lf_studio_root .lf-card-footer-hint { flex: 1; min-width: 0; color: var(--lfs-text-faint); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lf_studio_root .lf-card-footer .menu_button { flex-shrink: 0; }
 #lf_studio_root .lf-card-metric { font-family: var(--lfs-font-mono); font-size: 0.74rem; color: var(--lfs-text-dim); }
 
 /* ---- Simulate pane ---- */
